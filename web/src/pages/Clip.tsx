@@ -204,17 +204,17 @@ export function ClipPage() {
     return (
       <div className="min-h-screen bg-cream text-ink flex items-center justify-center px-6">
         <div className="text-center">
-          <div className="heading text-3xl mb-2">CAN'T OPEN</div>
-          <div className="text-mute font-mono text-sm">{error}</div>
-          <button onClick={() => nav("/")} className="brut-btn mt-4">HOME</button>
+          <div className="display text-3xl mb-2">Can't open</div>
+          <div className="text-mute text-sm">{error}</div>
+          <button onClick={() => nav("/")} className="brut-btn mt-4">Home</button>
         </div>
       </div>
     );
   }
   if (!clip || !project) {
     return (
-      <div className="min-h-screen bg-cream text-ink flex items-center justify-center text-mute font-mono text-sm">
-        LOADING…
+      <div className="min-h-screen bg-cream text-ink flex items-center justify-center text-mute text-sm">
+        Loading…
       </div>
     );
   }
@@ -235,26 +235,26 @@ export function ClipPage() {
             <PresenceBar users={presence} />
             <Link
               to={`/p/${project.id}`}
-              className="text-[11px] font-mono uppercase tracking-widest text-mute hover:text-ink ml-2"
+              className="text-[11px] text-mute hover:text-ink ml-2 max-w-[180px] truncate"
             >
               ← {project.name}
             </Link>
             <WorkflowPill status={clip.workflowStatus} onChange={role === "owner" ? cycleStatus : undefined} />
-            <button onClick={() => setShowExport(true)} className="brut-btn-ghost">EXPORT</button>
+            <button onClick={() => setShowExport(true)} className="brut-btn-ghost">Export</button>
             {role === "owner" && (
-              <button onClick={() => setShowShare(true)} className="brut-btn">SHARE</button>
+              <button onClick={() => setShowShare(true)} className="brut-btn">Share</button>
             )}
           </>
         }
       />
 
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-[1fr_400px] min-h-0">
-        <div className="flex flex-col min-h-0 min-w-0 border-r-2 border-ink">
-          <div className="px-3 py-2 border-b-2 border-ink bg-cream-soft">
-            <div className="text-[10px] font-mono uppercase tracking-widest text-mute mb-0.5">CLIP</div>
-            <div className="font-bold truncate">{clip.name}</div>
+        <div className="flex flex-col min-h-0 min-w-0 border-r border-rule">
+          <div className="px-4 py-2.5 border-b border-rule flex items-baseline gap-3">
+            <div className="text-[11px] uppercase tracking-[0.18em] text-mute">Clip</div>
+            <div className="font-medium truncate text-ink">{clip.name}</div>
           </div>
-          <div className="relative flex-1 bg-ink min-h-0">
+          <div className="relative flex-1 bg-black min-h-0">
             <Player
               ref={playerRef}
               src={videoUrl}
@@ -283,24 +283,24 @@ export function ClipPage() {
         </div>
 
         <aside className="flex flex-col min-h-0 bg-cream">
-          <div className="px-3 py-2 border-b-2 border-ink flex items-center justify-between bg-cream-soft">
-            <div>
-              <div className="text-[10px] font-mono uppercase tracking-widest text-mute mb-0.5">YOU</div>
-              <div className="font-bold text-sm">{myName}</div>
+          <div className="px-4 py-2.5 border-b border-rule flex items-center justify-between">
+            <div className="min-w-0">
+              <div className="text-[11px] uppercase tracking-[0.18em] text-mute">You</div>
+              <div className="text-sm text-ink truncate">{myName}</div>
             </div>
             <button
               onClick={() => {
                 setComposerT(currentTime);
                 setComposerOpen(true);
               }}
-              className="brut-btn !py-1.5 !px-2.5 text-[12px]"
+              className="brut-btn !py-1 !px-3 text-xs"
               title="New comment (N)"
             >
-              + COMMENT
+              + Comment
             </button>
           </div>
           {composerOpen && (
-            <div className="p-3 border-b-2 border-ink">
+            <div className="p-3 border-b border-rule">
               <CommentComposer
                 t={composerT}
                 myName={myName}
@@ -332,9 +332,9 @@ export function ClipPage() {
         <ExportDialog clipId={clip.id} onClose={() => setShowExport(false)} />
       )}
       {error && clip && (
-        <div className="fixed bottom-4 right-4 z-50 border-2 border-rework bg-cream px-3 py-2 text-sm font-mono text-rework">
-          {error}
-          <button onClick={() => setError(null)} className="ml-3 text-mute hover:text-ink">✕</button>
+        <div className="fixed bottom-4 right-4 z-50 brut-card px-3 py-2 text-sm text-rework flex items-center gap-3 anim-fade shadow-2xl">
+          <span>{error}</span>
+          <button onClick={() => setError(null)} className="text-mute hover:text-ink">✕</button>
         </div>
       )}
     </div>
@@ -344,11 +344,14 @@ export function ClipPage() {
 function ExportDialog({ clipId, onClose }: { clipId: string; onClose: () => void }) {
   const [includeResolved, setIncludeResolved] = useState(false);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/75 p-4" onClick={onClose}>
-      <div className="brut-card w-full max-w-md" onClick={(e) => e.stopPropagation()}>
-        <div className="px-5 py-4 border-b-2 border-ink">
-          <div className="heading text-xl">EXPORT</div>
-          <div className="text-[11px] font-mono uppercase tracking-widest text-mute mt-0.5">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+      onClick={onClose}
+    >
+      <div className="brut-card w-full max-w-md anim-fade" onClick={(e) => e.stopPropagation()}>
+        <div className="px-5 py-4 border-b border-rule">
+          <div className="display text-xl">Export</div>
+          <div className="text-[12px] text-mute mt-0.5">
             Carry the comments back to your editor.
           </div>
         </div>
@@ -364,8 +367,8 @@ function ExportDialog({ clipId, onClose }: { clipId: string; onClose: () => void
           </label>
           <div className="grid grid-cols-1 gap-2">
             <ExportLink href={api.fcpxmlUrl(clipId, includeResolved)} title="FCPXML" sub="Final Cut Pro · Resolve · Premiere (via XML import)" />
-            <ExportLink href={api.csvUrl(clipId, includeResolved)} title="PREMIERE CSV" sub="Premiere Pro marker import" />
-            <ExportLink href={api.txtUrl(clipId, includeResolved)} title="TXT" sub="Plain text dump, threaded" />
+            <ExportLink href={api.csvUrl(clipId, includeResolved)} title="Premiere CSV" sub="Premiere Pro marker import" />
+            <ExportLink href={api.txtUrl(clipId, includeResolved)} title="Plain text" sub="Threaded dump" />
           </div>
         </div>
       </div>
@@ -378,13 +381,13 @@ function ExportLink({ href, title, sub }: { href: string; title: string; sub: st
     <a
       href={href}
       download
-      className="brut-card p-3 flex items-center justify-between gap-3 hover:bg-cream-soft"
+      className="brut-card px-3 py-2.5 flex items-center justify-between gap-3 hover:bg-cream-strong group"
     >
-      <div>
-        <div className="heading text-base">{title}</div>
-        <div className="text-[11px] font-mono uppercase tracking-widest text-mute">{sub}</div>
+      <div className="min-w-0">
+        <div className="text-sm font-medium text-ink">{title}</div>
+        <div className="text-[11px] text-mute truncate">{sub}</div>
       </div>
-      <span className="text-[10px] font-mono uppercase tracking-widest text-ink">DOWNLOAD ↓</span>
+      <span className="text-[11px] text-mute group-hover:text-ink shrink-0">Download ↓</span>
     </a>
   );
 }

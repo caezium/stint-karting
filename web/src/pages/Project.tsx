@@ -160,9 +160,9 @@ export function ProjectPage() {
       <Shell>
         <div className="flex-1 flex items-center justify-center text-center px-6">
           <div>
-            <div className="heading text-4xl mb-2">CAN'T OPEN</div>
-            <div className="text-mute font-mono text-sm">{error}</div>
-            <button onClick={() => nav("/")} className="brut-btn mt-4">HOME</button>
+            <div className="display text-3xl mb-2">Can't open</div>
+            <div className="text-mute text-sm">{error}</div>
+            <button onClick={() => nav("/")} className="brut-btn mt-4">Home</button>
           </div>
         </div>
       </Shell>
@@ -171,7 +171,7 @@ export function ProjectPage() {
   if (!project) {
     return (
       <Shell>
-        <div className="flex-1 flex items-center justify-center text-mute font-mono text-sm">LOADING…</div>
+        <div className="flex-1 flex items-center justify-center text-mute text-sm">Loading…</div>
       </Shell>
     );
   }
@@ -189,32 +189,32 @@ export function ProjectPage() {
         right={
           <>
             <PresenceBar users={presence} />
-            <Link to="/" className="text-[11px] font-mono uppercase tracking-widest text-mute hover:text-ink ml-2">HOME</Link>
+            <Link to="/" className="text-[11px] text-mute hover:text-ink ml-2">Home</Link>
             {role === "owner" && (
-              <button onClick={() => setShowShare(true)} className="brut-btn ml-2">SHARE</button>
+              <button onClick={() => setShowShare(true)} className="brut-btn ml-2">Share</button>
             )}
           </>
         }
       />
 
-      <section className="border-b-2 border-ink px-6 py-8">
-        <div className="max-w-6xl mx-auto flex items-end justify-between gap-6">
+      <section className="border-b border-rule px-6 py-10">
+        <div className="max-w-5xl mx-auto flex items-end justify-between gap-6">
           <div className="min-w-0">
-            <div className="text-[10px] font-mono uppercase tracking-widest text-mute mb-1">
-              PROJECT · {fmtDateShort(project.createdAt)}
+            <div className="text-[11px] uppercase tracking-[0.18em] text-mute mb-2">
+              Project · {fmtDateShort(project.createdAt)}
             </div>
-            <h1 className="heading text-5xl md:text-6xl truncate">{project.name}</h1>
+            <h1 className="display text-4xl md:text-5xl truncate">{project.name}</h1>
             {project.description && (
               <p className="mt-3 text-ink-soft max-w-2xl">{project.description}</p>
             )}
           </div>
-          <div className="text-right text-[11px] font-mono uppercase tracking-widest text-mute shrink-0">
-            {clips.length} {clips.length === 1 ? "CLIP" : "CLIPS"}
+          <div className="text-right text-[11px] text-mute shrink-0">
+            {clips.length} {clips.length === 1 ? "clip" : "clips"}
           </div>
         </div>
       </section>
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-6 py-8">
+      <main className="flex-1 max-w-5xl w-full mx-auto px-6 py-8">
         {role === "owner" && (
           <label
             onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
@@ -225,8 +225,8 @@ export function ProjectPage() {
               const f = e.dataTransfer.files?.[0];
               if (f) onAddFile(f);
             }}
-            className={`block border-2 border-dashed border-ink p-6 mb-6 text-center cursor-pointer transition ${
-              dragOver ? "bg-cream-soft" : "bg-cream hover:bg-cream-soft"
+            className={`brut-card block py-10 mb-6 text-center cursor-pointer transition border-dashed ${
+              dragOver ? "bg-cream-strong border-white/20" : "hover:bg-cream-strong"
             }`}
           >
             <input
@@ -240,35 +240,36 @@ export function ProjectPage() {
                 if (fileInputRef.current) fileInputRef.current.value = "";
               }}
             />
-            <div className="heading text-xl">DROP A CLIP</div>
-            <div className="text-[11px] font-mono uppercase tracking-widest text-mute mt-1">
-              MP4 · MOV · MKV · WEBM · UP TO 30 GB
+            <div className="flex items-center justify-center w-10 h-10 rounded-full border border-rule mx-auto mb-3 text-ink-soft">↑</div>
+            <div className="text-base font-medium">Drop a clip</div>
+            <div className="text-[11px] text-mute mt-1">
+              MP4 · MOV · MKV · WEBM · up to 30 GB
             </div>
           </label>
         )}
 
         {uploading && (
           <div className="brut-card p-3 mb-6">
-            <div className="text-[11px] font-mono uppercase tracking-widest text-mute mb-1">
-              UPLOADING · {Math.round(uploading.progress * 100)}%
+            <div className="text-[11px] text-mute mb-1">
+              Uploading · {Math.round(uploading.progress * 100)}%
             </div>
-            <div className="text-sm truncate">{uploading.name}</div>
-            <div className="mt-2 h-1.5 border border-ink overflow-hidden">
+            <div className="text-sm truncate text-ink">{uploading.name}</div>
+            <div className="mt-2 h-1 rounded-full bg-cream-strong overflow-hidden">
               <div className="h-full bg-ink transition-[width]" style={{ width: `${uploading.progress * 100}%` }} />
             </div>
           </div>
         )}
 
         {error && (
-          <div className="border-2 border-rework bg-cream p-3 text-sm mb-6 font-mono text-rework flex items-center justify-between gap-3">
+          <div className="brut-card p-3 text-sm mb-6 text-rework flex items-center justify-between gap-3 border-amber-500/30">
             <span>{error}</span>
             <button onClick={() => setError(null)} className="text-mute hover:text-ink">✕</button>
           </div>
         )}
 
         {clips.length === 0 && !uploading ? (
-          <div className="brut-card p-10 text-center text-mute font-mono text-sm">
-            NO CLIPS YET. {role === "owner" ? "DROP ONE IN ABOVE." : "WAITING FOR THE OWNER TO UPLOAD."}
+          <div className="brut-card p-12 text-center text-mute text-sm">
+            No clips yet. {role === "owner" ? "Drop one in above." : "Waiting for the owner to upload."}
           </div>
         ) : (
           <ul className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -310,41 +311,41 @@ function ClipCard({
   return (
     <div className="brut-card overflow-hidden group">
       <Link to={`/c/${clip.id}`} className="block">
-        <div className="relative aspect-video bg-ink text-cream flex items-center justify-center border-b-2 border-ink">
+        <div className="relative aspect-video bg-black flex items-center justify-center">
           {clip.videoFilename ? (
-            <span className="font-mono text-[11px] tracking-widest opacity-70">PLAY ▶</span>
+            <span className="text-[11px] text-mute group-hover:text-ink-soft transition">Play ▶</span>
           ) : (
-            <span className="font-mono text-[11px] tracking-widest text-soft-green">UPLOADING…</span>
+            <span className="text-[11px] text-soft-green">Uploading…</span>
           )}
           <div className="absolute top-2 left-2">
             <WorkflowPill status={clip.workflowStatus} onChange={isOwner ? () => onCycleStatus() : undefined} />
           </div>
           {clip.videoDurationSeconds && (
-            <div className="absolute bottom-2 right-2 font-mono text-[10px] bg-ink text-cream px-1 py-px tabular">
+            <div className="absolute bottom-2 right-2 text-[10px] font-mono bg-black/70 backdrop-blur text-ink rounded-full px-2 py-0.5 tabular">
               {fmtTime(clip.videoDurationSeconds)}
             </div>
           )}
         </div>
         <div className="p-3">
-          <div className="font-bold truncate">{clip.name}</div>
-          <div className="text-[11px] font-mono uppercase tracking-widest text-mute mt-1">
+          <div className="font-medium truncate text-ink">{clip.name}</div>
+          <div className="text-[11px] text-mute mt-1">
             {fmtBytes(clip.videoSize)} · {fmtDateShort(clip.createdAt)}
           </div>
         </div>
       </Link>
       {isOwner && (
-        <div className="border-t-2 border-ink px-3 py-2 flex items-center justify-between">
+        <div className="border-t border-rule px-3 py-1.5 flex items-center justify-between opacity-0 group-hover:opacity-100 transition">
           <button
             onClick={(e) => { e.preventDefault(); onCycleStatus(); }}
-            className="text-[10px] font-mono uppercase tracking-widest text-mute hover:text-ink"
+            className="text-[11px] text-mute hover:text-ink"
           >
-            CYCLE STATUS
+            Cycle status
           </button>
           <button
             onClick={(e) => { e.preventDefault(); onDelete(); }}
-            className="text-[10px] font-mono uppercase tracking-widest text-mute hover:text-rework"
+            className="text-[11px] text-mute hover:text-rework"
           >
-            DELETE
+            Delete
           </button>
         </div>
       )}

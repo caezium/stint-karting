@@ -56,7 +56,7 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
   }, [onTimeUpdate]);
 
   return (
-    <div className="relative bg-ink h-full w-full overflow-hidden border-b-2 border-ink">
+    <div className="relative bg-black h-full w-full overflow-hidden">
       {src ? (
         <video
           ref={videoRef}
@@ -67,11 +67,11 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
           onPlay={() => onPlayStateChange?.(true)}
           onPause={() => onPlayStateChange?.(false)}
           onError={() => onError?.("Couldn't load this video.")}
-          className="block w-full h-full object-contain bg-ink"
+          className="block w-full h-full object-contain bg-black"
         />
       ) : (
-        <div className="absolute inset-0 flex items-center justify-center text-mute text-sm font-mono">
-          NO VIDEO YET
+        <div className="absolute inset-0 flex items-center justify-center text-mute text-sm">
+          No video yet
         </div>
       )}
     </div>

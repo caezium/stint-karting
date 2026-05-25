@@ -22,43 +22,58 @@ export function PlayerControls({
   canComment: boolean;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 px-3 py-2 border-b-2 border-ink bg-cream">
+    <div className="flex items-center justify-between gap-3 px-4 py-2.5 border-b border-rule bg-cream">
       <div className="flex items-center gap-1">
         <button
           onClick={() => onStep(-1)}
-          className="brut-btn-ghost w-9 h-9 !p-0 text-base"
+          className="w-8 h-8 rounded-full text-ink-soft hover:bg-cream-strong hover:text-ink transition flex items-center justify-center"
           title="Frame back (←)"
-        >⟨</button>
+        >
+          <span aria-hidden>⟨</span>
+        </button>
         <button
           onClick={onPlayPause}
-          className="brut-btn w-9 h-9 !p-0"
+          className="w-9 h-9 rounded-full bg-ink text-cream hover:bg-ink-soft transition flex items-center justify-center text-sm"
           title="Play / pause (Space)"
         >
-          {playing ? "❚❚" : "▶"}
+          {playing ? <span aria-hidden>❚❚</span> : <span aria-hidden>▶</span>}
         </button>
         <button
           onClick={() => onStep(1)}
-          className="brut-btn-ghost w-9 h-9 !p-0 text-base"
+          className="w-8 h-8 rounded-full text-ink-soft hover:bg-cream-strong hover:text-ink transition flex items-center justify-center"
           title="Frame forward (→)"
-        >⟩</button>
-        <span className="ml-3 font-mono tabular text-sm">
+        >
+          <span aria-hidden>⟩</span>
+        </button>
+        <span className="ml-3 font-mono tabular text-xs">
           <span className="text-ink">{fmtTime(currentTime)}</span>
           <span className="text-mute"> / {fmtTime(duration)}</span>
         </span>
       </div>
       <div className="flex items-center gap-1">
-        {[0.25, 0.5, 1, 1.5, 2].map((r) => (
-          <button
-            key={r}
-            onClick={() => onRate(r)}
-            className={`text-[11px] font-mono tabular px-2 py-1.5 border-2 ${
-              rate === r ? "bg-ink text-cream border-ink" : "bg-cream text-ink border-ink hover:bg-cream-soft"
-            }`}
-          >{r}×</button>
-        ))}
+        {/* Speed pills — hidden by default, revealed on hover of the group container */}
+        <div className="group flex items-center gap-1">
+          {[0.25, 0.5, 1, 1.5, 2].map((r) => (
+            <button
+              key={r}
+              onClick={() => onRate(r)}
+              className={`text-[11px] tabular px-2 py-1 rounded-full transition ${
+                rate === r
+                  ? "bg-cream-strong text-ink"
+                  : "text-mute hover:text-ink-soft"
+              }`}
+            >
+              {r}×
+            </button>
+          ))}
+        </div>
         {canComment && (
-          <button onClick={onAddComment} className="brut-btn ml-2" title="New comment (N)">
-            + COMMENT
+          <button
+            onClick={onAddComment}
+            className="brut-btn ml-2 !text-xs"
+            title="New comment (N)"
+          >
+            + Comment
           </button>
         )}
       </div>

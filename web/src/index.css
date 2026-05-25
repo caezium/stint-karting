@@ -1,28 +1,45 @@
 @import "tailwindcss";
 
-/* Lawn-derived brutalist palette. */
+/*
+ * Flask-flavored dark palette. Token NAMES are preserved (--color-cream,
+ * --color-ink, etc.) so the existing component classes (bg-cream / text-ink)
+ * continue to resolve — but the VALUES are flipped to a dark, soft system.
+ * If you're hunting for "is this dark or cream?", check this file alone.
+ */
 @theme {
-  --color-cream:        #f0f0e8;
-  --color-cream-soft:   #e8e8df;
-  --color-ink:          #1a1a1a;
-  --color-ink-soft:     #444444;
-  --color-mute:         #888888;
-  --color-rule:         #cccccc;
-  --color-forest:       #2d5a2d;
-  --color-forest-hover: #3a6a3a;
-  --color-soft-green:   #7cb87c;
-  --color-rework:       #c1701c;
-  --color-done:         #2d5a2d;
-  --color-review:       #4f4f4f;
+  /* Surfaces, ascending in lightness */
+  --color-cream:        #0a0a0a;             /* base background */
+  --color-cream-soft:   #141414;             /* card / sidebar background */
+  --color-cream-strong: #1c1c1c;             /* hover / elevated surface */
 
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  /* Text */
+  --color-ink:          #fafafa;             /* primary text */
+  --color-ink-soft:     #d4d4d8;             /* secondary text */
+  --color-mute:         #71717a;             /* labels, hints */
+  --color-rule:         rgba(255,255,255,0.07); /* default border */
+
+  /* Accents — used sparingly */
+  --color-forest:       #7cb87c;             /* primary accent (active, done) */
+  --color-forest-hover: #94d094;
+  --color-soft-green:   #7cb87c;
+  --color-rework:       #f59e0b;             /* warning amber */
+  --color-done:         #7cb87c;
+  --color-review:       #71717a;
+
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-serif: "Newsreader", "Playfair Display", Georgia, "Times New Roman", serif;
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
 }
+
+/* Pull the italic serif used for the wordmark + a sans for everything else.
+ * Newsreader Italic is the closest open-source match for Flask's logo face. */
+@import url("https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@1,6..72,500;1,6..72,600&family=Inter:wght@400;500;600;700&display=swap");
 
 html, body, #root {
   height: 100%;
   background: var(--color-cream);
   color: var(--color-ink);
+  font-family: var(--font-sans);
 }
 body {
   -webkit-font-smoothing: antialiased;
@@ -31,14 +48,11 @@ body {
 
 .tabular { font-variant-numeric: tabular-nums; }
 
-/* Sharp corners everywhere — override Tailwind defaults */
-button, input, textarea, select { border-radius: 0; }
-
-/* Brutalist scrollbar */
+/* Subtle scrollbar that reads on dark */
 *::-webkit-scrollbar { width: 10px; height: 10px; }
-*::-webkit-scrollbar-track { background: var(--color-cream-soft); }
-*::-webkit-scrollbar-thumb { background: var(--color-ink); }
-*::-webkit-scrollbar-thumb:hover { background: var(--color-forest); }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.08); border-radius: 999px; }
+*::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.16); }
 
 /* Native video controls hidden — we render our own */
 video::-webkit-media-controls { display: none !important; }
@@ -49,37 +63,118 @@ video::-webkit-media-controls { display: none !important; }
 }
 .anim-fade { animation: fade-up 140ms ease-out both; }
 
-/* Reusable building blocks */
-.brut-card  { border: 2px solid var(--color-ink); background: var(--color-cream); }
-.brut-rule  { border-color: var(--color-ink); }
-.brut-input { border: 2px solid var(--color-ink); background: var(--color-cream); padding: 0.5rem 0.625rem; }
-.brut-input:focus { outline: 2px solid var(--color-forest); outline-offset: -2px; }
+/* -------------------- typography -------------------- */
+
+/* Wordmark — italic serif, the only place we lean into the Flask logo face. */
+.wordmark {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+/* Heading — sans-serif, comfortable weight + tight tracking. The previous
+ * brutalist font-black + tracking-tighter combo is gone. */
+.heading {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+}
+
+/* Display heading — for hero copy. Uses italic serif for a Flask-y feel. */
+.display {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  line-height: 1.05;
+}
+
+/* -------------------- building blocks -------------------- */
+
+/* Soft rounded dark card with a hairline border. Replaces the old 2px black
+ * brutalist card. */
+.brut-card {
+  background: var(--color-cream-soft);
+  border: 1px solid var(--color-rule);
+  border-radius: 14px;
+}
+
+/* Solid pill button — Flask's primary CTA shape. */
 .brut-btn {
-  border: 2px solid var(--color-ink);
   background: var(--color-ink);
   color: var(--color-cream);
-  padding: 0.5rem 0.875rem;
-  font-weight: 800;
-  letter-spacing: -0.01em;
+  border: 1px solid var(--color-ink);
+  border-radius: 999px;
+  padding: 0.5rem 1rem;
+  font-weight: 500;
+  font-size: 0.875rem;
+  letter-spacing: -0.005em;
   cursor: pointer;
+  transition: background-color 120ms, color 120ms, border-color 120ms;
 }
-.brut-btn:hover { background: var(--color-forest); border-color: var(--color-forest); }
-.brut-btn[disabled] { background: var(--color-mute); border-color: var(--color-mute); cursor: not-allowed; }
+.brut-btn:hover { background: var(--color-ink-soft); border-color: var(--color-ink-soft); }
+.brut-btn:active { transform: translateY(0.5px); }
+.brut-btn[disabled] {
+  background: var(--color-cream-strong);
+  border-color: var(--color-cream-strong);
+  color: var(--color-mute);
+  cursor: not-allowed;
+}
+
+/* Ghost pill — transparent with subtle border. Secondary actions. */
 .brut-btn-ghost {
-  border: 2px solid var(--color-ink);
-  background: var(--color-cream);
+  background: transparent;
   color: var(--color-ink);
-  padding: 0.5rem 0.875rem;
-  font-weight: 800;
+  border: 1px solid var(--color-rule);
+  border-radius: 999px;
+  padding: 0.5rem 1rem;
+  font-weight: 500;
+  font-size: 0.875rem;
   cursor: pointer;
+  transition: background-color 120ms, border-color 120ms;
 }
-.brut-btn-ghost:hover { background: var(--color-ink); color: var(--color-cream); }
+.brut-btn-ghost:hover { background: rgba(255,255,255,0.04); border-color: rgba(255,255,255,0.16); }
 
-.brut-link { text-decoration: underline; text-underline-offset: 3px; }
-.brut-link:hover { color: var(--color-forest); }
+/* Soft rounded input. */
+.brut-input {
+  background: var(--color-cream-soft);
+  border: 1px solid var(--color-rule);
+  border-radius: 10px;
+  color: var(--color-ink);
+  padding: 0.5rem 0.75rem;
+  width: 100%;
+  font-family: var(--font-sans);
+}
+.brut-input::placeholder { color: var(--color-mute); }
+.brut-input:focus {
+  outline: none;
+  border-color: rgba(255,255,255,0.20);
+  background: var(--color-cream-strong);
+}
 
-.heading {
-  font-weight: 900;
-  letter-spacing: -0.025em;
-  line-height: 0.95;
+.brut-link { color: var(--color-ink); text-decoration: underline; text-decoration-color: rgba(255,255,255,0.25); text-underline-offset: 3px; }
+.brut-link:hover { text-decoration-color: var(--color-ink); }
+
+/* Subtle border helper used in lots of places. */
+.brut-rule { border-color: var(--color-rule); }
+
+/* A category/role pill used in comments. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  background: rgba(255,255,255,0.06);
+  color: var(--color-ink-soft);
+  border: 1px solid var(--color-rule);
+}
+.chip-owner {
+  background: rgba(124, 184, 124, 0.12);
+  color: var(--color-soft-green);
+  border-color: rgba(124, 184, 124, 0.25);
 }

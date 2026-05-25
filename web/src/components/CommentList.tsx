@@ -26,7 +26,6 @@ export function CommentList({
 
   const topLevel = useMemo(
     () => comments.filter((c) => !c.parentCommentId).sort((a, b) => {
-      // Pinned timestamps sorted by t; general (null) at end by createdAt
       if (a.t !== null && b.t !== null) return a.t - b.t;
       if (a.t === null && b.t !== null) return 1;
       if (a.t !== null && b.t === null) return -1;
@@ -71,15 +70,15 @@ export function CommentList({
 
   return (
     <div className="flex flex-col h-full bg-cream">
-      <div className="flex items-stretch border-b-2 border-ink">
-        <Tab label="OPEN" count={counts.open} active={filter === "open"} onClick={() => setFilter("open")} />
-        <Tab label="RESOLVED" count={counts.resolved} active={filter === "resolved"} onClick={() => setFilter("resolved")} />
-        <Tab label="ALL" count={counts.all} active={filter === "all"} onClick={() => setFilter("all")} />
+      <div className="flex items-center gap-1 px-3 py-2 border-b border-rule">
+        <Tab label="Open" count={counts.open} active={filter === "open"} onClick={() => setFilter("open")} />
+        <Tab label="Resolved" count={counts.resolved} active={filter === "resolved"} onClick={() => setFilter("resolved")} />
+        <Tab label="All" count={counts.all} active={filter === "all"} onClick={() => setFilter("all")} />
       </div>
-      <div className="flex-1 overflow-y-auto p-3 space-y-3">
+      <div className="flex-1 overflow-y-auto px-2 py-2 space-y-1">
         {filtered.length === 0 ? (
-          <div className="text-center text-mute text-sm font-mono py-12">
-            {filter === "open" ? "NO OPEN COMMENTS" : filter === "resolved" ? "NOTHING RESOLVED YET" : "NO COMMENTS"}
+          <div className="text-center text-mute text-sm py-16">
+            {filter === "open" ? "No open comments." : filter === "resolved" ? "Nothing resolved yet." : "No comments."}
           </div>
         ) : (
           filtered.map((c) => (
@@ -105,13 +104,18 @@ function Tab({ label, count, active, onClick }: { label: string; count: number; 
   return (
     <button
       onClick={onClick}
-      className={`flex-1 px-3 py-2 text-[11px] font-mono font-bold tracking-widest border-r-2 last:border-r-0 border-ink ${
-        active ? "bg-ink text-cream" : "bg-cream text-ink hover:bg-cream-soft"
+      className={`px-3 py-1 text-xs font-medium rounded-full transition ${
+        active ? "bg-cream-strong text-ink" : "text-mute hover:text-ink-soft"
       }`}
     >
-      {label} <span className="ml-1 tabular">{count}</span>
+      {label}
+      <span className={`ml-1.5 text-[10px] tabular ${active ? "text-ink-soft" : "text-mute"}`}>{count}</span>
     </button>
   );
+}
+
+function initial(name: string) {
+  return (name.trim()[0] ?? "?").toUpperCase();
 }
 
 function CommentNode({
@@ -134,42 +138,50 @@ function CommentNode({
   onDelete: (id: string) => Promise<void>;
 }) {
   const [replyOpen, setReplyOpen] = useState(false);
+  const isOwner = comment.authorRole === "owner";
 
   return (
     <div
-      className={`border-2 p-3 ${active ? "border-forest bg-cream-soft" : "border-ink bg-cream"} ${
-        comment.resolved ? "opacity-60" : ""
-      }`}
+      className={`group rounded-xl px-3 py-2.5 transition ${
+        active ? "bg-cream-strong ring-1 ring-white/10" : "hover:bg-cream-soft"
+      } ${comment.resolved ? "opacity-50" : ""}`}
     >
-      <div className="flex items-center justify-between mb-1">
-        <div className="flex items-center gap-2">
+      {/* Header row */}
+      <div className="flex items-center gap-2">
+        {/* Avatar */}
+        <span
+          className={`w-6 h-6 shrink-0 rounded-full flex items-center justify-center text-[10px] font-semibold ${
+            isOwner ? "bg-soft-green/20 text-soft-green" : "bg-white/8 text-ink-soft"
+          }`}
+        >
+          {initial(comment.authorName)}
+        </span>
+        {/* Timestamp + author */}
+        <div className="min-w-0 flex items-center gap-2 flex-1">
           {comment.t !== null && (
             <button
               onClick={() => onSeek(comment.t ?? 0)}
-              className="font-mono tabular text-[12px] font-bold text-ink hover:text-forest"
+              className="font-mono tabular text-[11px] text-ink hover:text-soft-green shrink-0"
               title="Jump to this time"
             >
               {fmtTime(comment.t)}
             </button>
           )}
-          <span className="text-[10px] font-mono uppercase tracking-widest text-mute">
-            {comment.authorName}
-            <span className="ml-1 px-1 py-px bg-ink text-cream text-[9px]">
-              {comment.authorRole === "owner" ? "OWNER" : "GUEST"}
-            </span>
-          </span>
+          <span className="text-xs text-ink-soft truncate">{comment.authorName}</span>
+          {isOwner && <span className="chip chip-owner shrink-0">owner</span>}
         </div>
-        <div className="flex items-center gap-2">
+        {/* Hover actions */}
+        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition shrink-0">
           <button
             onClick={() => onUpdate(comment.id, { resolved: !comment.resolved })}
-            className={`text-[10px] font-mono font-bold uppercase tracking-widest px-1.5 py-0.5 border-2 ${
+            className={`text-[11px] px-2 py-0.5 rounded-full border transition ${
               comment.resolved
-                ? "bg-forest text-cream border-forest"
-                : "bg-cream text-ink border-ink hover:bg-ink hover:text-cream"
+                ? "bg-soft-green/20 text-soft-green border-soft-green/30"
+                : "border-rule text-mute hover:text-ink hover:border-white/20"
             }`}
             title={comment.resolved ? "Reopen" : "Mark resolved"}
           >
-            {comment.resolved ? "✓ RESOLVED" : "RESOLVE"}
+            {comment.resolved ? "✓ Resolved" : "Resolve"}
           </button>
           {comment.authorName === myName && (
             <button
@@ -177,40 +189,53 @@ function CommentNode({
                 if (!confirm("Delete this comment?")) return;
                 await onDelete(comment.id);
               }}
-              className="text-[10px] font-mono uppercase tracking-widest text-mute hover:text-ink"
+              className="text-[12px] w-6 h-6 flex items-center justify-center rounded-full text-mute hover:text-rework hover:bg-white/5"
               title="Delete"
             >✕</button>
           )}
         </div>
       </div>
-      <div className="text-sm leading-snug whitespace-pre-wrap">{comment.body}</div>
 
+      {/* Body */}
+      <div className="text-sm leading-snug whitespace-pre-wrap mt-1.5 ml-8 text-ink">{comment.body}</div>
+
+      {/* Replies */}
       {replies.length > 0 && (
-        <div className="mt-3 pl-4 border-l-2 border-ink space-y-2">
-          {replies.map((r) => (
-            <div key={r.id} className="text-sm">
-              <div className="text-[10px] font-mono uppercase tracking-widest text-mute mb-0.5">
-                {r.authorName}
-                <span className="ml-1 px-1 py-px bg-ink text-cream text-[9px]">
-                  {r.authorRole === "owner" ? "OWNER" : "GUEST"}
-                </span>
-                {r.authorName === myName && (
-                  <button
-                    onClick={async () => {
-                      if (!confirm("Delete this reply?")) return;
-                      await onDelete(r.id);
-                    }}
-                    className="ml-2 text-mute hover:text-ink"
-                  >✕</button>
-                )}
+        <div className="mt-2 ml-8 pl-3 border-l border-rule space-y-2">
+          {replies.map((r) => {
+            const rIsOwner = r.authorRole === "owner";
+            return (
+              <div key={r.id} className="text-sm group/reply">
+                <div className="flex items-center gap-2 mb-0.5">
+                  <span
+                    className={`w-5 h-5 shrink-0 rounded-full flex items-center justify-center text-[9px] font-semibold ${
+                      rIsOwner ? "bg-soft-green/20 text-soft-green" : "bg-white/8 text-ink-soft"
+                    }`}
+                  >
+                    {initial(r.authorName)}
+                  </span>
+                  <span className="text-xs text-ink-soft truncate">{r.authorName}</span>
+                  {rIsOwner && <span className="chip chip-owner">owner</span>}
+                  {r.authorName === myName && (
+                    <button
+                      onClick={async () => {
+                        if (!confirm("Delete this reply?")) return;
+                        await onDelete(r.id);
+                      }}
+                      className="ml-auto text-mute hover:text-rework text-[12px] opacity-0 group-hover/reply:opacity-100 transition"
+                      title="Delete"
+                    >✕</button>
+                  )}
+                </div>
+                <div className="whitespace-pre-wrap ml-7 text-ink-soft">{r.body}</div>
               </div>
-              <div className="whitespace-pre-wrap">{r.body}</div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
-      <div className="mt-3">
+      {/* Reply affordance — keep hidden by default to stay minimal, flask-style */}
+      <div className="mt-2 ml-8">
         {replyOpen ? (
           <CommentComposer
             t={null}
@@ -225,9 +250,9 @@ function CommentNode({
         ) : (
           <button
             onClick={() => setReplyOpen(true)}
-            className="text-[11px] font-mono uppercase tracking-widest text-mute hover:text-ink"
+            className="text-[11px] text-mute hover:text-ink-soft opacity-0 group-hover:opacity-100 transition"
           >
-            + REPLY
+            + Reply
           </button>
         )}
       </div>

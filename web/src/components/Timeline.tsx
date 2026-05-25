@@ -46,10 +46,10 @@ export function Timeline({
   );
 
   return (
-    <div className="px-3 h-10 select-none border-b-2 border-ink bg-cream">
+    <div className="px-4 h-10 select-none bg-cream">
       <div
         ref={ref}
-        className="relative h-10 cursor-pointer"
+        className="relative h-10 cursor-pointer group"
         onMouseDown={(e) => {
           setDragging(true);
           seek(e.clientX);
@@ -60,24 +60,31 @@ export function Timeline({
         }}
         onMouseLeave={() => setHoverX(null)}
       >
-        {/* Track */}
-        <div className="absolute left-0 right-0 top-1/2 -translate-y-1/2 h-[3px] bg-ink" />
-        <div className="absolute left-0 top-1/2 -translate-y-1/2 h-[3px] bg-forest" style={{ width: `${pct * 100}%` }} />
+        {/* Track — thin pill */}
+        <div className="absolute left-0 right-0 top-1/2 -translate-y-1/2 h-[3px] rounded-full bg-white/8" />
+        {/* Filled portion */}
+        <div
+          className="absolute left-0 top-1/2 -translate-y-1/2 h-[3px] rounded-full bg-ink"
+          style={{ width: `${pct * 100}%` }}
+        />
 
-        {/* Hover line */}
+        {/* Hover preview line */}
         {hoverX !== null && (
-          <div className="absolute top-0 bottom-0 w-px bg-ink pointer-events-none" style={{ left: hoverX }} />
+          <div
+            className="absolute top-1 bottom-1 w-px bg-white/15 pointer-events-none"
+            style={{ left: hoverX }}
+          />
         )}
         {hoverT !== null && (
           <div
-            className="absolute -top-6 px-1.5 py-0.5 text-[10px] font-mono tabular bg-ink text-cream pointer-events-none -translate-x-1/2"
+            className="absolute -top-6 px-1.5 py-0.5 rounded-md text-[10px] font-mono tabular bg-cream-strong text-ink-soft pointer-events-none -translate-x-1/2 border border-rule shadow-lg"
             style={{ left: hoverX! }}
           >
             {fmtTime(hoverT)}
           </div>
         )}
 
-        {/* Comment pins */}
+        {/* Comment pins — small dots */}
         {pins.map((c) => {
           if (duration <= 0) return null;
           const left = Math.min(100, Math.max(0, ((c.t ?? 0) / duration) * 100));
@@ -90,16 +97,16 @@ export function Timeline({
                 onSeek(c.t ?? 0);
               }}
               title={`${fmtTime(c.t)} — ${c.body.slice(0, 80)}`}
-              className="absolute top-1/2 -translate-y-1/2 w-3 h-3 border-2 border-ink bg-soft-green hover:bg-forest"
-              style={{ left: `calc(${left}% - 6px)` }}
+              className="absolute top-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-soft-green hover:scale-150 transition-transform ring-2 ring-cream"
+              style={{ left: `calc(${left}% - 4px)` }}
             />
           );
         })}
 
-        {/* Playhead */}
+        {/* Playhead — slim vertical */}
         <div
-          className="absolute top-0 bottom-0 w-[2px] bg-ink pointer-events-none"
-          style={{ left: `${pct * 100}%` }}
+          className="absolute top-1 bottom-1 w-[2px] rounded-full bg-ink pointer-events-none"
+          style={{ left: `calc(${pct * 100}% - 1px)` }}
         />
       </div>
     </div>

@@ -6,7 +6,7 @@ export function CommentComposer({
   myName,
   onCancel,
   onSubmit,
-  placeholder = "Pin a thought to this frame.",
+  placeholder = "Pin a thought to this frame…",
   autoFocus = true,
 }: {
   t: number | null;
@@ -39,14 +39,24 @@ export function CommentComposer({
   return (
     <div className="brut-card p-3 anim-fade">
       <div className="flex items-center justify-between mb-2">
-        <div className="text-[10px] font-mono uppercase tracking-widest text-mute">
-          {t === null ? "GENERAL" : <>AT <span className="text-ink">{fmtTime(t)}</span></>}
-          <span className="mx-2 text-rule">·</span>
-          <span className="text-ink">{myName}</span>
+        <div className="text-[11px] text-mute">
+          {t === null ? (
+            "General"
+          ) : (
+            <>
+              At <span className="font-mono tabular text-ink-soft">{fmtTime(t)}</span>
+            </>
+          )}
+          <span className="mx-1.5 text-rule">·</span>
+          <span className="text-ink-soft">{myName}</span>
         </div>
         {onCancel && (
-          <button onClick={onCancel} className="text-[10px] font-mono uppercase tracking-widest text-mute hover:text-ink">
-            ESC
+          <button
+            onClick={onCancel}
+            className="text-[11px] text-mute hover:text-ink-soft transition"
+            title="Cancel (esc)"
+          >
+            esc
           </button>
         )}
       </div>
@@ -65,14 +75,14 @@ export function CommentComposer({
         }}
         rows={2}
         placeholder={placeholder}
-        className="brut-input w-full resize-y text-sm leading-snug"
+        className="brut-input resize-y text-sm leading-snug"
       />
       <div className="mt-2 flex items-center justify-between">
-        <span className="text-[10px] font-mono uppercase tracking-widest text-mute">
-          <kbd className="font-mono">⌘↵</kbd> POST
+        <span className="text-[11px] text-mute">
+          <kbd className="font-mono text-ink-soft">⌘↵</kbd> to post
         </span>
-        <button onClick={submit} disabled={busy || !body.trim()} className="brut-btn">
-          {busy ? "POSTING…" : "POST"}
+        <button onClick={submit} disabled={busy || !body.trim()} className="brut-btn !text-xs">
+          {busy ? "Posting…" : "Post"}
         </button>
       </div>
     </div>
