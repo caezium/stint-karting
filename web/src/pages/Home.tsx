@@ -1,16 +1,21 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Shell } from "../components/Shell";
 import { api } from "../lib/api";
 import type { Project } from "../lib/types";
 import { fmtDateShort } from "../lib/format";
 
+/**
+ * Flask-style dashboard:
+ *  - Left rail with workspace nav (here: just "Your projects" since stint has
+ *    no team/workspace concept yet).
+ *  - Right main area with centered serif "stint" wordmark + italic welcome,
+ *    a big rounded-3xl "Create a project" card, then a list of existing
+ *    projects below.
+ */
+
 export function HomePage() {
   const nav = useNavigate();
   const [projects, setProjects] = useState<Project[] | null>(null);
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     api.listMyProjects()
@@ -18,102 +23,163 @@ export function HomePage() {
       .catch(() => setProjects([]));
   }, []);
 
-  const create = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim()) {
-      setError("Give it a name.");
-      return;
-    }
+  return (
+    <div className="min-h-screen flex flex-col bg-background text-foreground">
+      <div className="flex-1 grid grid-cols-1 lg:grid-cols-[260px_1fr] min-h-0">
+        <Sidebar projects={projects} />
+        <main className="overflow-y-auto px-6 pb-12">
+          <div className="max-w-3xl mx-auto pt-12 pb-8 text-center">
+            <div className="wordmark text-[72px] text-foreground leading-none">stint</div>
+            <div className="serif-italic text-3xl text-foreground mt-3">Welcome back.</div>
+          </div>
+
+          <div className="max-w-3xl mx-auto">
+            <CreateProjectCard onCreate={(id) => nav(`/p/${id}`)} />
+
+            {projects === null ? (
+              <div className="mt-10 text-muted-foreground text-sm text-center">Loading…</div>
+            ) : projects.length > 0 ? (
+              <>
+                <div className="mt-10 mb-3 flex items-center gap-1.5 text-[14px] text-muted-foreground">
+                  <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
+                    <circle cx="7" cy="7" r="5"/><path d="M7 4v3l2 1" strokeLinecap="round"/>
+                  </svg>
+                  Last opened
+                </div>
+                <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {projects.map((p) => <ProjectTile key={p.id} project={p} />)}
+                </ul>
+              </>
+            ) : null}
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+function Sidebar({ projects }: { projects: Project[] | null }) {
+  return (
+    <aside className="hidden lg:flex flex-col gap-2 border-r border-border min-h-0 px-3 py-4">
+      <div className="px-2 flex items-center justify-between mb-1">
+        <span className="wordmark text-[20px] text-foreground">stint</span>
+        <Link to="/" title="Home" className="icon-btn !w-7 !h-7">
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M7 2 v 10 M 2 7 h 10"/></svg>
+        </Link>
+      </div>
+      <div className="relative px-2">
+        <svg className="absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden><circle cx="6" cy="6" r="4"/><path d="m9 9 3 3" strokeLinecap="round"/></svg>
+        <input
+          placeholder="Search"
+          className="w-full bg-transparent border border-transparent hover:border-border focus:border-border rounded-md py-1.5 pl-7 pr-2 text-[13px] text-foreground placeholder:text-muted-foreground outline-none transition"
+        />
+      </div>
+      <nav className="mt-2 flex flex-col gap-0.5 px-1">
+        <SidebarHeading label="Projects" />
+        {projects === null ? (
+          <div className="px-2 py-1 text-[13px] text-muted-foreground">Loading…</div>
+        ) : projects.length === 0 ? (
+          <div className="px-2 py-1 text-[13px] text-muted-foreground">No projects yet</div>
+        ) : (
+          projects.map((p) => (
+            <Link
+              key={p.id}
+              to={`/p/${p.id}`}
+              className="flex items-center gap-2 px-2 py-1.5 rounded-md text-[14px] text-muted-foreground hover:text-foreground hover:bg-foreground/5 transition"
+            >
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M2 4.5a1 1 0 0 1 1-1h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/>
+              </svg>
+              <span className="truncate">{p.name}</span>
+            </Link>
+          ))
+        )}
+      </nav>
+    </aside>
+  );
+}
+
+function SidebarHeading({ label }: { label: string }) {
+  return (
+    <div className="px-2 pt-2 pb-1 text-[11px] uppercase tracking-wider text-muted-foreground">{label}</div>
+  );
+}
+
+function CreateProjectCard({ onCreate }: { onCreate: (id: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const ref = useRef<HTMLInputElement>(null);
+
+  const create = async () => {
+    if (!name.trim()) { setErr("Give it a name."); return; }
+    setBusy(true); setErr(null);
     try {
-      const r = await api.createProject({ name: name.trim(), description: description.trim() || null });
+      const r = await api.createProject({ name: name.trim(), description: null });
       try { localStorage.setItem(`owner:${r.project.id}`, r.ownerKey); } catch { /* noop */ }
-      nav(`/p/${r.project.id}`);
+      onCreate(r.project.id);
     } catch (e) {
-      setError((e as Error).message);
+      setErr((e as Error).message);
+      setBusy(false);
     }
   };
 
+  if (!open) {
+    return (
+      <button
+        onClick={() => { setOpen(true); setTimeout(() => ref.current?.focus(), 50); }}
+        className="asset-card w-full flex flex-col items-center justify-center py-9 hover:bg-foreground/[0.06] transition cursor-pointer"
+      >
+        <span className="w-10 h-10 rounded-full border border-foreground/15 flex items-center justify-center text-muted-foreground mb-2">
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+            <path d="M9 3 v 12 M 3 9 h 12"/>
+          </svg>
+        </span>
+        <span className="text-[14px] text-muted-foreground">Create a project</span>
+      </button>
+    );
+  }
+
   return (
-    <Shell>
-      {/* Centered serif hero — flask-style "welcome back" energy */}
-      <section className="px-6 pt-20 pb-14 text-center">
-        <div className="wordmark text-6xl md:text-7xl text-ink">stint</div>
-        <p className="display text-2xl md:text-3xl text-ink-soft mt-4 max-w-2xl mx-auto">
-          Pin a thought to the frame. Share the link. That's the whole product.
-        </p>
-        <p className="text-sm text-mute mt-3 max-w-xl mx-auto">
-          A local-first cousin of{" "}
-          <a href="https://lawn.video" className="brut-link" target="_blank" rel="noreferrer">lawn.video</a>.
-          Zero SaaS, lives on your laptop.
-        </p>
-      </section>
+    <div className="asset-card px-6 py-5">
+      <div className="serif-italic text-xl text-foreground mb-3">New project</div>
+      <div className="flex items-center gap-2">
+        <input
+          ref={ref}
+          value={name}
+          onChange={(e) => { setErr(null); setName(e.target.value); }}
+          onKeyDown={(e) => { if (e.key === "Enter") create(); if (e.key === "Escape") setOpen(false); }}
+          placeholder="Adams Weekend"
+          className="bare-input bg-foreground/5 border border-border rounded-md px-3 py-1.5 text-[14px]"
+        />
+        <button onClick={create} disabled={busy || !name.trim()} className="pill-light">
+          {busy ? "…" : "Create"}
+        </button>
+        <button onClick={() => setOpen(false)} className="pill-ghost">Cancel</button>
+      </div>
+      {err && <div className="mt-2 text-[12px] text-destructive">{err}</div>}
+    </div>
+  );
+}
 
-      <section className="max-w-5xl mx-auto w-full px-6 pb-16">
-        <div className="grid md:grid-cols-[1fr_360px] gap-8">
-          {/* Projects column */}
-          <div>
-            <h2 className="text-[11px] uppercase tracking-[0.18em] text-mute mb-3">Your projects</h2>
-            {projects === null ? (
-              <div className="text-mute text-sm">Loading…</div>
-            ) : projects.length === 0 ? (
-              <div className="brut-card p-8 text-center text-ink-soft text-sm">
-                No projects yet. Spin one up on the right — a race weekend, a single session, or a coaching channel for one driver.
-              </div>
-            ) : (
-              <ul className="space-y-2">
-                {projects.map((p) => (
-                  <li key={p.id}>
-                    <Link
-                      to={`/p/${p.id}`}
-                      className="brut-card px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-cream-strong transition"
-                    >
-                      <div className="min-w-0">
-                        <div className="font-medium text-base truncate text-ink">{p.name}</div>
-                        {p.description && (
-                          <div className="text-sm text-ink-soft truncate mt-0.5">{p.description}</div>
-                        )}
-                      </div>
-                      <div className="text-[11px] text-mute font-mono shrink-0">
-                        {fmtDateShort(p.createdAt)}
-                      </div>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-
-          {/* New project card */}
-          <aside className="brut-card p-5 self-start sticky top-20">
-            <h3 className="text-[11px] uppercase tracking-[0.18em] text-mute mb-4">New project</h3>
-            <form onSubmit={create} className="space-y-3">
-              <div>
-                <label className="text-[11px] text-mute block mb-1.5">Name</label>
-                <input
-                  value={name}
-                  onChange={(e) => { setError(null); setName(e.target.value); }}
-                  placeholder="Adams Weekend"
-                  className="brut-input text-sm"
-                />
-              </div>
-              <div>
-                <label className="text-[11px] text-mute block mb-1.5">Description <span className="text-mute/60">— optional</span></label>
-                <textarea
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  rows={3}
-                  placeholder="Saturday qualifying + Sunday race"
-                  className="brut-input text-sm resize-y"
-                />
-              </div>
-              {error && (
-                <div className="text-xs text-rework">{error}</div>
-              )}
-              <button type="submit" className="brut-btn w-full">Create project</button>
-            </form>
-          </aside>
+function ProjectTile({ project }: { project: Project }) {
+  return (
+    <li>
+      <Link
+        to={`/p/${project.id}`}
+        className="block rounded-2xl overflow-hidden bg-foreground/5 hover:bg-foreground/8 transition border border-border/60 group"
+      >
+        <div className="aspect-video flex items-center justify-center text-muted-foreground text-[12px] group-hover:text-foreground transition">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M3 5 a 1 1 0 0 1 1 -1 h 4 l 2 2 h 7 a 1 1 0 0 1 1 1 v 8 a 1 1 0 0 1 -1 1 H 4 a 1 1 0 0 1 -1 -1 z"/>
+          </svg>
         </div>
-      </section>
-    </Shell>
+        <div className="px-3 py-2 text-[13px] flex items-center justify-between">
+          <span className="text-foreground truncate">{project.name}</span>
+          <span className="text-muted-foreground text-[11px] shrink-0 ml-2">{fmtDateShort(project.createdAt)}</span>
+        </div>
+      </Link>
+    </li>
   );
 }

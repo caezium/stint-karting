@@ -3,10 +3,10 @@ import { useState } from "react";
 export function GuestJoin({ onSubmit }: { onSubmit: (name: string) => void }) {
   const [name, setName] = useState("");
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-cream p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background p-4">
       <div className="w-full max-w-sm text-center">
-        <div className="wordmark text-5xl text-ink mb-1">stint</div>
-        <div className="display text-xl text-ink-soft mb-6">Welcome.</div>
+        <div className="wordmark text-5xl text-foreground mb-2">stint</div>
+        <div className="serif-italic text-2xl text-muted-foreground mb-8">Welcome.</div>
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -20,14 +20,14 @@ export function GuestJoin({ onSubmit }: { onSubmit: (name: string) => void }) {
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="What's your name?"
-            className="brut-input text-sm text-center"
+            className="w-full bg-foreground/5 border border-border rounded-full px-4 py-2 text-[14px] text-center text-foreground placeholder:text-muted-foreground outline-none focus:border-foreground/30 transition"
           />
-          <button type="submit" disabled={!name.trim()} className="brut-btn w-full">
+          <button type="submit" disabled={!name.trim()} className="pill-light w-full justify-center">
             Join session
           </button>
         </form>
-        <p className="text-[11px] text-mute mt-6">
-          Your name shows up next to comments you post. Nothing else is stored.
+        <p className="text-[11px] text-muted-foreground mt-6">
+          Your name shows next to comments you post. Nothing else is stored.
         </p>
       </div>
     </div>

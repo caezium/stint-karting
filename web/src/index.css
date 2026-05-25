@@ -1,61 +1,236 @@
 @import "tailwindcss";
 
 /*
- * Flask-flavored dark palette. Token NAMES are preserved (--color-cream,
- * --color-ink, etc.) so the existing component classes (bg-cream / text-ink)
- * continue to resolve — but the VALUES are flipped to a dark, soft system.
- * If you're hunting for "is this dark or cream?", check this file alone.
+ * Tokens lifted from flask.do (shadcn/ui dark + slate hue 240). HSL strings
+ * stored without the hsl() wrapper so `hsl(var(--foreground) / 0.15)` works.
  */
-@theme {
-  /* Surfaces, ascending in lightness */
-  --color-cream:        #0a0a0a;             /* base background */
-  --color-cream-soft:   #141414;             /* card / sidebar background */
-  --color-cream-strong: #1c1c1c;             /* hover / elevated surface */
-
-  /* Text */
-  --color-ink:          #fafafa;             /* primary text */
-  --color-ink-soft:     #d4d4d8;             /* secondary text */
-  --color-mute:         #71717a;             /* labels, hints */
-  --color-rule:         rgba(255,255,255,0.07); /* default border */
-
-  /* Accents — used sparingly */
-  --color-forest:       #7cb87c;             /* primary accent (active, done) */
-  --color-forest-hover: #94d094;
-  --color-soft-green:   #7cb87c;
-  --color-rework:       #f59e0b;             /* warning amber */
-  --color-done:         #7cb87c;
-  --color-review:       #71717a;
-
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-serif: "Newsreader", "Playfair Display", Georgia, "Times New Roman", serif;
-  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+@layer base {
+  :root {
+    --background:             240 10%  3.9%;
+    --foreground:               0  0% 98%;
+    --card:                   240 10%  3.9%;
+    --card-foreground:          0  0% 98%;
+    --popover:                240 10%  3.9%;
+    --popover-foreground:       0  0% 98%;
+    --primary:                  0  0% 98%;
+    --primary-foreground:     240  5.9% 10%;
+    --secondary:              240  3.7% 15.9%;
+    --secondary-foreground:     0  0% 98%;
+    --muted:                  240  3.7% 15.9%;
+    --muted-foreground:       240  5%   64.9%;
+    --accent:                 240  3.7% 15.9%;
+    --accent-foreground:        0  0% 98%;
+    --destructive:              0 62.8% 30.6%;
+    --destructive-foreground:   0  0% 98%;
+    --border:                 240  3.7% 15.9%;
+    --input:                  240  3.7% 15.9%;
+    --ring:                   240  4.9% 83.9%;
+    --radius:                 0.75rem;
+  }
 }
 
-/* Pull the italic serif used for the wordmark + a sans for everything else.
- * Newsreader Italic is the closest open-source match for Flask's logo face. */
-@import url("https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@1,6..72,500;1,6..72,600&family=Inter:wght@400;500;600;700&display=swap");
+/* Map shadcn tokens to Tailwind theme so utilities like bg-background,
+ * text-foreground, text-muted-foreground, border-border, ring-ring resolve. */
+@theme {
+  --color-background:           hsl(240 10% 3.9%);
+  --color-foreground:           hsl(0 0% 98%);
+  --color-card:                 hsl(240 10% 3.9%);
+  --color-card-foreground:      hsl(0 0% 98%);
+  --color-popover:              hsl(240 10% 3.9%);
+  --color-popover-foreground:   hsl(0 0% 98%);
+  --color-primary:              hsl(0 0% 98%);
+  --color-primary-foreground:   hsl(240 5.9% 10%);
+  --color-secondary:            hsl(240 3.7% 15.9%);
+  --color-secondary-foreground: hsl(0 0% 98%);
+  --color-muted:                hsl(240 3.7% 15.9%);
+  --color-muted-foreground:     hsl(240 5% 64.9%);
+  --color-accent:               hsl(240 3.7% 15.9%);
+  --color-accent-foreground:    hsl(0 0% 98%);
+  --color-destructive:          hsl(0 62.8% 30.6%);
+  --color-border:               hsl(240 3.7% 15.9%);
+  --color-input:                hsl(240 3.7% 15.9%);
+  --color-ring:                 hsl(240 4.9% 83.9%);
+
+  /* Soft tinted accent for the resolved/done state — matches flask's "Done" chip green */
+  --color-success:              hsl(142 71% 45%);
+  --color-warning:              hsl(38  92% 50%);
+
+  /* Custom alias names that some legacy classes still reference. */
+  --color-text-primary:         hsl(0 0% 98%);
+  --color-text-secondary:       hsl(240 5% 64.9%);
+
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+
+  --font-sans: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --font-serif: "EB Garamond", "Georgia", serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+}
+
+/* Pull the actual EB Garamond italic that flask uses. */
+@import url("https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;1,400;1,500&display=swap");
 
 html, body, #root {
   height: 100%;
-  background: var(--color-cream);
-  color: var(--color-ink);
-  font-family: var(--font-sans);
 }
 body {
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+  font-family: var(--font-sans);
+  font-size: 14px;
   -webkit-font-smoothing: antialiased;
-  font-feature-settings: "tnum", "cv11";
+  font-feature-settings: "tnum";
 }
 
 .tabular { font-variant-numeric: tabular-nums; }
 
-/* Subtle scrollbar that reads on dark */
+/* Subtle scrollbar */
 *::-webkit-scrollbar { width: 10px; height: 10px; }
 *::-webkit-scrollbar-track { background: transparent; }
-*::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.08); border-radius: 999px; }
-*::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.16); }
+*::-webkit-scrollbar-thumb { background: hsl(var(--border) / 0.6); border-radius: 999px; }
+*::-webkit-scrollbar-thumb:hover { background: hsl(var(--border)); }
 
-/* Native video controls hidden — we render our own */
 video::-webkit-media-controls { display: none !important; }
+
+/* -------------------- typography -------------------- */
+
+/* Wordmark — EB Garamond italic, used for "stint" and the welcome hero only. */
+.wordmark {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-weight: 500;
+  letter-spacing: -0.005em;
+  line-height: 1;
+}
+
+.serif-italic {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-weight: 400;
+}
+
+/* -------------------- building blocks -------------------- */
+
+/* The signature flask "Add an Asset" card style — translucent dark overlay,
+ * rounded-3xl, no border. */
+.asset-card {
+  background: hsl(0 0% 28% / 0.4);
+  border-radius: 28px;
+  border: 1px solid hsl(var(--foreground) / 0.04);
+}
+
+/* Soft small surface (popovers, dropdown menus, panels). */
+.surface {
+  background: hsl(0 0% 12% / 0.9);
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius);
+  backdrop-filter: blur(8px);
+}
+
+/* Pill button — light variant (the cream Share / Start trial CTA). */
+.pill-light {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  background: hsl(var(--foreground));
+  color: hsl(var(--primary-foreground));
+  border-radius: 9999px;
+  padding: 0.375rem 1rem;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  transition: background 120ms;
+  cursor: pointer;
+  border: none;
+}
+.pill-light:hover { background: hsl(0 0% 92%); }
+.pill-light[disabled] { background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); cursor: not-allowed; }
+
+/* Pill button — ghost (hairline ring, subtle hover bg). */
+.pill-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  background: transparent;
+  color: hsl(var(--foreground));
+  border-radius: 9999px;
+  padding: 0.375rem 0.875rem;
+  font-size: 12px;
+  font-weight: 500;
+  transition: background 120ms;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+.pill-ghost:hover { background: hsl(var(--foreground) / 0.08); }
+
+/* Round 32x32 icon button used in the player controls + sidebar. */
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 9999px;
+  color: hsl(var(--muted-foreground));
+  background: transparent;
+  transition: background 120ms, color 120ms;
+  cursor: pointer;
+  border: none;
+}
+.icon-btn:hover { background: hsl(var(--foreground) / 0.10); color: hsl(var(--foreground)); }
+
+/* Borderless input on a transparent surface. */
+.bare-input {
+  background: transparent;
+  border: none;
+  outline: none;
+  color: hsl(var(--foreground));
+  font: inherit;
+  width: 100%;
+}
+.bare-input::placeholder { color: hsl(var(--muted-foreground)); }
+
+/* Lozenge — the version "v1" chip in the breadcrumb. */
+.lozenge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  background: hsl(var(--foreground) / 0.15);
+  color: hsl(var(--foreground));
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+/* Subtle separator slash used in the breadcrumb. */
+.bc-slash {
+  color: hsl(var(--muted-foreground));
+  margin: 0 6px;
+  font-size: 14px;
+  user-select: none;
+}
+
+/* Status chips that show inside comment actions on hover. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+.chip-done      { background: hsl(142 71% 45% / 0.12); color: hsl(142 60% 65%); border: 1px solid hsl(142 71% 45% / 0.20); }
+.chip-important { background: hsl(0   72% 56% / 0.12); color: hsl(0   72% 70%); border: 1px solid hsl(0   72% 56% / 0.25); }
+
+@keyframes entrance-right {
+  from { opacity: 0; transform: translateX(8px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+.anim-entrance-right { animation: entrance-right 220ms ease-out both; }
 
 @keyframes fade-up {
   from { opacity: 0; transform: translateY(4px); }
@@ -63,118 +238,7 @@ video::-webkit-media-controls { display: none !important; }
 }
 .anim-fade { animation: fade-up 140ms ease-out both; }
 
-/* -------------------- typography -------------------- */
-
-/* Wordmark — italic serif, the only place we lean into the Flask logo face. */
-.wordmark {
-  font-family: var(--font-serif);
-  font-style: italic;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
-
-/* Heading — sans-serif, comfortable weight + tight tracking. The previous
- * brutalist font-black + tracking-tighter combo is gone. */
-.heading {
-  font-family: var(--font-sans);
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  line-height: 1.05;
-}
-
-/* Display heading — for hero copy. Uses italic serif for a Flask-y feel. */
-.display {
-  font-family: var(--font-serif);
-  font-style: italic;
-  font-weight: 500;
-  letter-spacing: -0.015em;
-  line-height: 1.05;
-}
-
-/* -------------------- building blocks -------------------- */
-
-/* Soft rounded dark card with a hairline border. Replaces the old 2px black
- * brutalist card. */
-.brut-card {
-  background: var(--color-cream-soft);
-  border: 1px solid var(--color-rule);
-  border-radius: 14px;
-}
-
-/* Solid pill button — Flask's primary CTA shape. */
-.brut-btn {
-  background: var(--color-ink);
-  color: var(--color-cream);
-  border: 1px solid var(--color-ink);
-  border-radius: 999px;
-  padding: 0.5rem 1rem;
-  font-weight: 500;
-  font-size: 0.875rem;
-  letter-spacing: -0.005em;
-  cursor: pointer;
-  transition: background-color 120ms, color 120ms, border-color 120ms;
-}
-.brut-btn:hover { background: var(--color-ink-soft); border-color: var(--color-ink-soft); }
-.brut-btn:active { transform: translateY(0.5px); }
-.brut-btn[disabled] {
-  background: var(--color-cream-strong);
-  border-color: var(--color-cream-strong);
-  color: var(--color-mute);
-  cursor: not-allowed;
-}
-
-/* Ghost pill — transparent with subtle border. Secondary actions. */
-.brut-btn-ghost {
-  background: transparent;
-  color: var(--color-ink);
-  border: 1px solid var(--color-rule);
-  border-radius: 999px;
-  padding: 0.5rem 1rem;
-  font-weight: 500;
-  font-size: 0.875rem;
-  cursor: pointer;
-  transition: background-color 120ms, border-color 120ms;
-}
-.brut-btn-ghost:hover { background: rgba(255,255,255,0.04); border-color: rgba(255,255,255,0.16); }
-
-/* Soft rounded input. */
-.brut-input {
-  background: var(--color-cream-soft);
-  border: 1px solid var(--color-rule);
-  border-radius: 10px;
-  color: var(--color-ink);
-  padding: 0.5rem 0.75rem;
-  width: 100%;
-  font-family: var(--font-sans);
-}
-.brut-input::placeholder { color: var(--color-mute); }
-.brut-input:focus {
-  outline: none;
-  border-color: rgba(255,255,255,0.20);
-  background: var(--color-cream-strong);
-}
-
-.brut-link { color: var(--color-ink); text-decoration: underline; text-decoration-color: rgba(255,255,255,0.25); text-underline-offset: 3px; }
-.brut-link:hover { text-decoration-color: var(--color-ink); }
-
-/* Subtle border helper used in lots of places. */
-.brut-rule { border-color: var(--color-rule); }
-
-/* A category/role pill used in comments. */
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  padding: 0.125rem 0.5rem;
-  border-radius: 999px;
-  font-size: 0.6875rem;
-  font-weight: 500;
-  background: rgba(255,255,255,0.06);
-  color: var(--color-ink-soft);
-  border: 1px solid var(--color-rule);
-}
-.chip-owner {
-  background: rgba(124, 184, 124, 0.12);
-  color: var(--color-soft-green);
-  border-color: rgba(124, 184, 124, 0.25);
+/* The bluey-white scrubber gradient flask uses. */
+.bluey-white-gradient {
+  background: linear-gradient(90deg, hsl(220 80% 75%) 0%, hsl(220 30% 92%) 50%, hsl(0 0% 100%) 100%);
 }

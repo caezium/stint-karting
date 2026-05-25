@@ -1,12 +1,10 @@
 import type { WorkflowStatus } from "../lib/types";
 
-// Soft, muted pills that read on dark. Each status has a faint tinted
-// background + matching text — flask's vibe (subtle, monochrome+1 accent
-// at most), not lawn's solid-block brutalist chips.
+// Flask "Done" / "Important" style chips, plus a neutral "Review" default.
 const META: Record<WorkflowStatus, { label: string; cls: string }> = {
-  review: { label: "Review", cls: "bg-white/8 text-ink-soft border-white/10" },
-  rework: { label: "Rework", cls: "bg-amber-500/12 text-amber-300 border-amber-500/25" },
-  done:   { label: "Done",   cls: "bg-soft-green/15 text-soft-green border-soft-green/30" },
+  review: { label: "Review", cls: "chip bg-foreground/8 text-muted-foreground border border-border" },
+  rework: { label: "Important", cls: "chip chip-important" },
+  done:   { label: "Done",   cls: "chip chip-done" },
 };
 
 export function WorkflowPill({
@@ -28,8 +26,8 @@ export function WorkflowPill({
       type="button"
       onClick={onChange ? next : undefined}
       disabled={!onChange}
-      title={onChange ? "Click to cycle status" : ""}
-      className={`text-[11px] font-medium px-2 py-0.5 rounded-full border transition ${m.cls} ${onChange ? "hover:brightness-125 cursor-pointer" : "cursor-default"}`}
+      title={onChange ? "Cycle status" : undefined}
+      className={`${m.cls} ${onChange ? "hover:brightness-110 cursor-pointer" : "cursor-default"}`}
     >
       {m.label}
     </button>

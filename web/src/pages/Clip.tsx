@@ -1,17 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../lib/api";
 import type { Clip, Project, Role, Comment, PresenceUser } from "../lib/types";
 import { Player, type PlayerHandle } from "../components/Player";
-import { PlayerControls } from "../components/PlayerControls";
-import { Timeline } from "../components/Timeline";
 import { CommentList } from "../components/CommentList";
 import { CommentComposer } from "../components/Composer";
 import { GuestJoin } from "../components/GuestJoin";
-import { PresenceBar } from "../components/PresenceBar";
 import { ShareDialog } from "../components/ShareDialog";
 import { WorkflowPill } from "../components/WorkflowPill";
-import { TopNav } from "../components/Shell";
+import { Breadcrumb } from "../components/Shell";
 import { connectWs } from "../lib/ws";
 
 export function ClipPage() {
@@ -24,40 +21,22 @@ export function ClipPage() {
   const [comments, setComments] = useState<Comment[]>([]);
   const [presence, setPresence] = useState<PresenceUser[]>([]);
   const [needsGuestName, setNeedsGuestName] = useState(false);
-  const [myName, setMyName] = useState<string>("");
+  const [myName, setMyName] = useState("");
   const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
-  const [playing, setPlaying] = useState(false);
-  const [rate, setRate] = useState(1);
   const [composerOpen, setComposerOpen] = useState(false);
-  const [composerT, setComposerT] = useState<number | null>(0);
+  const [composerT, setComposerT] = useState<number | null>(null);
   const [showShare, setShowShare] = useState(false);
   const [showExport, setShowExport] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const playerRef = useRef<PlayerHandle>(null);
-
-  // Read the share token from the URL OR from window's referrer-ish; we trust the cookie set on project page
   const tokenFromQuery = new URLSearchParams(location.search).get("t");
 
-  // Load: fetch clip -> project -> comments
   useEffect(() => {
     let cancel = false;
     (async () => {
       try {
-        // Fetching the clip requires auth. The cookie may not be set yet if user came directly
-        // to this URL with ?t=. Claim project first via clip.projectId lookup.
-        // But we can't know projectId without fetching clip. Try without t first.
-        let clipRes;
-        try {
-          clipRes = await api.getClip(id);
-        } catch {
-          // Maybe URL had ?t=&project=... Try claim with whatever's in URL.
-          if (!tokenFromQuery) throw new Error("No access. Open the share link from the project page.");
-          // We don't know the project id yet — fall back: load anyway. This branch is unlikely
-          // in practice because users land here from the project page after claiming.
-          clipRes = await api.getClip(id);
-        }
+        const clipRes = await api.getClip(id);
         if (cancel) return;
         setClip(clipRes.clip);
         const projRes = await api.getProject(clipRes.clip.projectId);
@@ -79,7 +58,6 @@ export function ClipPage() {
     return () => { cancel = true; };
   }, [id, tokenFromQuery]);
 
-  // WebSocket
   useEffect(() => {
     if (!project || !role) return;
     const ownerKey = role === "owner" ? localStorage.getItem(`owner:${project.id}`) : null;
@@ -93,7 +71,7 @@ export function ClipPage() {
       {
         onEvent: (e) => {
           if (e.type === "comment.created" && e.comment.clipId === id) {
-            setComments((arr) => arr.some((x) => x.id === e.comment.id) ? arr : [...arr, e.comment]);
+            setComments((arr) => (arr.some((x) => x.id === e.comment.id) ? arr : [...arr, e.comment]));
           } else if (e.type === "comment.updated" && e.comment.clipId === id) {
             setComments((arr) => arr.map((x) => (x.id === e.comment.id ? e.comment : x)));
           } else if (e.type === "comment.deleted" && e.clipId === id) {
@@ -112,7 +90,6 @@ export function ClipPage() {
 
   const onSeek = useCallback((t: number) => playerRef.current?.seek(t), []);
 
-  // Keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
@@ -121,58 +98,16 @@ export function ClipPage() {
         if (e.key === "Escape") setComposerOpen(false);
         return;
       }
-      switch (e.key) {
-        case " ":
-          e.preventDefault();
-          playerRef.current?.toggle();
-          break;
-        case "ArrowLeft":
-          e.preventDefault();
-          playerRef.current?.seek(Math.max(0, currentTime - (e.shiftKey ? 5 : 1 / 30)));
-          break;
-        case "ArrowRight":
-          e.preventDefault();
-          playerRef.current?.seek(Math.min(duration, currentTime + (e.shiftKey ? 5 : 1 / 30)));
-          break;
-        case "j": case "J":
-          setRate(0.5); playerRef.current?.setRate(0.5); if (!playing) playerRef.current?.toggle();
-          break;
-        case "k": case "K":
-          if (playing) playerRef.current?.toggle();
-          break;
-        case "l": case "L":
-          setRate(2); playerRef.current?.setRate(2); if (!playing) playerRef.current?.toggle();
-          break;
-        case "n": case "N":
-          e.preventDefault();
-          if (playing) playerRef.current?.toggle();
-          setComposerT(currentTime);
-          setComposerOpen(true);
-          break;
-        case ",": {
-          e.preventDefault();
-          const prev = [...comments]
-            .filter((c) => c.t !== null && !c.parentCommentId)
-            .sort((a, b) => (a.t! - b.t!))
-            .reverse()
-            .find((c) => (c.t ?? 0) < currentTime - 0.1);
-          if (prev) onSeek(prev.t ?? 0);
-          break;
-        }
-        case ".": {
-          e.preventDefault();
-          const next = [...comments]
-            .filter((c) => c.t !== null && !c.parentCommentId)
-            .sort((a, b) => (a.t! - b.t!))
-            .find((c) => (c.t ?? 0) > currentTime + 0.1);
-          if (next) onSeek(next.t ?? 0);
-          break;
-        }
+      if (e.key === " ") { e.preventDefault(); playerRef.current?.toggle(); }
+      else if (e.key === "n" || e.key === "N") {
+        e.preventDefault();
+        setComposerT(currentTime);
+        setComposerOpen(true);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [composerOpen, currentTime, duration, playing, comments, onSeek]);
+  }, [composerOpen, currentTime]);
 
   const onGuestName = (name: string) => {
     if (!project) return;
@@ -184,7 +119,6 @@ export function ClipPage() {
   const postComment = async (body: string, t: number | null, parentCommentId: string | null = null) => {
     await api.createComment(id, { t, body, authorName: myName, parentCommentId });
   };
-
   const updateComment = async (commentId: string, patch: { body?: string; resolved?: boolean }) => {
     await api.updateComment(id, commentId, patch);
   };
@@ -202,139 +136,104 @@ export function ClipPage() {
 
   if (error && !clip) {
     return (
-      <div className="min-h-screen bg-cream text-ink flex items-center justify-center px-6">
+      <div className="min-h-screen bg-background text-foreground flex items-center justify-center px-6">
         <div className="text-center">
-          <div className="display text-3xl mb-2">Can't open</div>
-          <div className="text-mute text-sm">{error}</div>
-          <button onClick={() => nav("/")} className="brut-btn mt-4">Home</button>
+          <div className="serif-italic text-3xl mb-2">Can't open this clip</div>
+          <div className="text-muted-foreground text-sm">{error}</div>
+          <button onClick={() => nav("/")} className="pill-light mt-4">Home</button>
         </div>
       </div>
     );
   }
   if (!clip || !project) {
     return (
-      <div className="min-h-screen bg-cream text-ink flex items-center justify-center text-mute text-sm">
+      <div className="min-h-screen bg-background text-foreground flex items-center justify-center text-muted-foreground text-sm">
         Loading…
       </div>
     );
   }
-  if (needsGuestName) {
-    return <GuestJoin onSubmit={onGuestName} />;
-  }
+  if (needsGuestName) return <GuestJoin onSubmit={onGuestName} />;
 
   const videoUrl = clip.videoFilename ? api.clipVideoUrl(clip.id) : null;
-  const shareUrl = project.shareToken
-    ? `${location.origin}/p/${project.id}?t=${project.shareToken}`
-    : "";
+  const shareUrl = project.shareToken ? `${location.origin}/p/${project.id}?t=${project.shareToken}` : "";
 
   return (
-    <div className="h-screen flex flex-col bg-cream text-ink">
-      <TopNav
-        right={
-          <>
-            <PresenceBar users={presence} />
-            <Link
-              to={`/p/${project.id}`}
-              className="text-[11px] text-mute hover:text-ink ml-2 max-w-[180px] truncate"
-            >
-              ← {project.name}
-            </Link>
-            <WorkflowPill status={clip.workflowStatus} onChange={role === "owner" ? cycleStatus : undefined} />
-            <button onClick={() => setShowExport(true)} className="brut-btn-ghost">Export</button>
-            {role === "owner" && (
-              <button onClick={() => setShowShare(true)} className="brut-btn">Share</button>
-            )}
-          </>
-        }
-      />
+    <div className="h-screen flex flex-col bg-background text-foreground">
+      {/* Top bar — flask wordmark + breadcrumb + Share */}
+      <header className="flex items-center justify-between px-4 h-14 shrink-0">
+        <Breadcrumb
+          items={[
+            { kind: "wordmark", label: "stint", to: "/" },
+            { kind: "slash" },
+            { kind: "icon-text", icon: "folder", label: project.name, to: `/p/${project.id}` },
+            { kind: "slash" },
+            { kind: "text", label: clip.name },
+            { kind: "lozenge", label: "v1" },
+          ]}
+        />
+        <div className="flex items-center gap-2">
+          <WorkflowPill status={clip.workflowStatus} onChange={role === "owner" ? cycleStatus : undefined} />
+          <button onClick={() => setShowExport(true)} className="pill-ghost">Export</button>
+          {role === "owner" && (
+            <button onClick={() => setShowShare(true)} className="pill-light">Share</button>
+          )}
+        </div>
+      </header>
 
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-[1fr_400px] min-h-0">
-        <div className="flex flex-col min-h-0 min-w-0 border-r border-rule">
-          <div className="px-4 py-2.5 border-b border-rule flex items-baseline gap-3">
-            <div className="text-[11px] uppercase tracking-[0.18em] text-mute">Clip</div>
-            <div className="font-medium truncate text-ink">{clip.name}</div>
-          </div>
-          <div className="relative flex-1 bg-black min-h-0">
-            <Player
-              ref={playerRef}
-              src={videoUrl}
-              onTimeUpdate={setCurrentTime}
-              onLoadedMetadata={setDuration}
-              onPlayStateChange={setPlaying}
-              onError={(m) => setError(m)}
-            />
-          </div>
-          <Timeline duration={duration} currentTime={currentTime} comments={comments} onSeek={onSeek} />
-          <PlayerControls
-            currentTime={currentTime}
-            duration={duration}
-            playing={playing}
-            rate={rate}
-            onPlayPause={() => playerRef.current?.toggle()}
-            onStep={(f) => playerRef.current?.seek(currentTime + f * (1 / 30))}
-            onRate={(r) => { setRate(r); playerRef.current?.setRate(r); }}
-            onAddComment={() => {
-              if (playing) playerRef.current?.toggle();
-              setComposerT(currentTime);
+      {/* Main: player on left, feedback panel on right */}
+      <div className="flex-1 grid grid-cols-1 lg:grid-cols-[1fr_432px] min-h-0 px-3 pb-3 gap-3">
+        {/* Player canvas — rounded, black, full-bleed */}
+        <div className="relative min-h-0 min-w-0 rounded-xl overflow-hidden bg-black">
+          <Player
+            ref={playerRef}
+            src={videoUrl}
+            comments={comments}
+            onTimeUpdate={setCurrentTime}
+            onError={(m) => setError(m)}
+            onAddComment={(at) => {
+              setComposerT(at);
               setComposerOpen(true);
             }}
-            canComment={true}
           />
         </div>
 
-        <aside className="flex flex-col min-h-0 bg-cream">
-          <div className="px-4 py-2.5 border-b border-rule flex items-center justify-between">
-            <div className="min-w-0">
-              <div className="text-[11px] uppercase tracking-[0.18em] text-mute">You</div>
-              <div className="text-sm text-ink truncate">{myName}</div>
-            </div>
-            <button
-              onClick={() => {
-                setComposerT(currentTime);
-                setComposerOpen(true);
-              }}
-              className="brut-btn !py-1 !px-3 text-xs"
-              title="New comment (N)"
-            >
-              + Comment
-            </button>
-          </div>
-          {composerOpen && (
-            <div className="p-3 border-b border-rule">
-              <CommentComposer
-                t={composerT}
-                myName={myName}
-                onCancel={() => setComposerOpen(false)}
-                onSubmit={async (body) => {
-                  await postComment(body, composerT);
-                  setComposerOpen(false);
-                }}
-                autoFocus
-              />
-            </div>
-          )}
-          <div className="flex-1 min-h-0">
-            <CommentList
-              comments={comments}
+        {/* Feedback panel */}
+        <aside className="flex flex-col min-h-0 anim-entrance-right">
+          <CommentList
+            comments={comments}
+            myName={myName}
+            currentTime={currentTime}
+            presence={presence}
+            onSeek={onSeek}
+            onReply={(parentId, body) => postComment(body, null, parentId)}
+            onUpdate={updateComment}
+            onDelete={deleteComment}
+          />
+          {/* Bottom composer — always visible, flask's "Type Feedback.." pill */}
+          <div className="mt-2">
+            <CommentComposer
+              t={composerOpen ? composerT : null}
               myName={myName}
-              currentTime={currentTime}
-              onSeek={onSeek}
-              onReply={(parentId, body) => postComment(body, null, parentId)}
-              onUpdate={updateComment}
-              onDelete={deleteComment}
+              alwaysOn
+              onSubmit={async (body) => {
+                await postComment(body, composerOpen ? composerT : null);
+                setComposerOpen(false);
+              }}
+              onFocus={() => {
+                // When the input gets focus from a player+N keypress flow,
+                // composerT is already set. Otherwise null = general feedback.
+              }}
             />
           </div>
         </aside>
       </div>
 
       {showShare && shareUrl && <ShareDialog shareUrl={shareUrl} onClose={() => setShowShare(false)} />}
-      {showExport && (
-        <ExportDialog clipId={clip.id} onClose={() => setShowExport(false)} />
-      )}
+      {showExport && <ExportDialog clipId={clip.id} onClose={() => setShowExport(false)} />}
       {error && clip && (
-        <div className="fixed bottom-4 right-4 z-50 brut-card px-3 py-2 text-sm text-rework flex items-center gap-3 anim-fade shadow-2xl">
+        <div className="fixed bottom-4 right-4 z-50 surface px-3 py-2 text-sm text-destructive flex items-center gap-3 anim-fade">
           <span>{error}</span>
-          <button onClick={() => setError(null)} className="text-mute hover:text-ink">✕</button>
+          <button onClick={() => setError(null)} className="text-muted-foreground hover:text-foreground">✕</button>
         </div>
       )}
     </div>
@@ -348,10 +247,10 @@ function ExportDialog({ clipId, onClose }: { clipId: string; onClose: () => void
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
       onClick={onClose}
     >
-      <div className="brut-card w-full max-w-md anim-fade" onClick={(e) => e.stopPropagation()}>
-        <div className="px-5 py-4 border-b border-rule">
-          <div className="display text-xl">Export</div>
-          <div className="text-[12px] text-mute mt-0.5">
+      <div className="surface w-full max-w-md anim-fade" onClick={(e) => e.stopPropagation()}>
+        <div className="px-5 py-4 border-b border-border">
+          <div className="serif-italic text-2xl text-foreground">Export</div>
+          <div className="text-[12px] text-muted-foreground mt-0.5">
             Carry the comments back to your editor.
           </div>
         </div>
@@ -361,13 +260,13 @@ function ExportDialog({ clipId, onClose }: { clipId: string; onClose: () => void
               type="checkbox"
               checked={includeResolved}
               onChange={(e) => setIncludeResolved(e.target.checked)}
-              className="w-4 h-4 accent-forest"
+              className="w-4 h-4 accent-foreground"
             />
             <span>Include resolved comments</span>
           </label>
           <div className="grid grid-cols-1 gap-2">
-            <ExportLink href={api.fcpxmlUrl(clipId, includeResolved)} title="FCPXML" sub="Final Cut Pro · Resolve · Premiere (via XML import)" />
-            <ExportLink href={api.csvUrl(clipId, includeResolved)} title="Premiere CSV" sub="Premiere Pro marker import" />
+            <ExportLink href={api.fcpxmlUrl(clipId, includeResolved)} title="FCPXML" sub="Final Cut Pro · Resolve · Premiere XML" />
+            <ExportLink href={api.csvUrl(clipId, includeResolved)} title="Premiere CSV" sub="Marker import" />
             <ExportLink href={api.txtUrl(clipId, includeResolved)} title="Plain text" sub="Threaded dump" />
           </div>
         </div>
@@ -381,13 +280,13 @@ function ExportLink({ href, title, sub }: { href: string; title: string; sub: st
     <a
       href={href}
       download
-      className="brut-card px-3 py-2.5 flex items-center justify-between gap-3 hover:bg-cream-strong group"
+      className="px-3 py-2.5 rounded-lg border border-border hover:bg-accent transition flex items-center justify-between gap-3 group"
     >
       <div className="min-w-0">
-        <div className="text-sm font-medium text-ink">{title}</div>
-        <div className="text-[11px] text-mute truncate">{sub}</div>
+        <div className="text-sm font-medium text-foreground">{title}</div>
+        <div className="text-[11px] text-muted-foreground truncate">{sub}</div>
       </div>
-      <span className="text-[11px] text-mute group-hover:text-ink shrink-0">Download ↓</span>
+      <span className="text-[11px] text-muted-foreground group-hover:text-foreground shrink-0">Download ↓</span>
     </a>
   );
 }
