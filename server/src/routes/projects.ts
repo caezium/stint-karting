@@ -1,0 +1,82 @@
+import { Router } from "express";
+import { nanoid } from "nanoid";
+import { db, type ProjectRow } from "../db.js";
+import { authProject, getProjectById, requireAuth, requireOwner } from "../auth.js";
+import { broadcast } from "../ws.js";
+import { wireProject } from "../wire.js";
+
+export const projectsRouter = Router();
+
+projectsRouter.post("/", (req, res) => {
+  const id = nanoid(10);
+  const ownerKey = nanoid(40);
+  const shareToken = nanoid(16);
+  const { name = "Untitled project", description = null } = (req.body ?? {}) as Record<string, string | null>;
+
+  db.prepare(
+    `INSERT INTO projects (id, name, description, owner_key, share_token) VALUES (?, ?, ?, ?, ?)`,
+  ).run(id, name, description, ownerKey, shareToken);
+
+  res.cookie(`owner_${id}`, ownerKey, {
+    httpOnly: false,
+    sameSite: "lax",
+    maxAge: 1000 * 60 * 60 * 24 * 365,
+  });
+  const proj = getProjectById(id)!;
+  res.json({ project: wireProject(proj, "owner"), ownerKey, shareToken });
+});
+
+// List the projects this browser owns (owner_<id> cookie present and matching).
+projectsRouter.get("/", (req, res) => {
+  const all = db.prepare("SELECT * FROM projects ORDER BY created_at DESC").all() as ProjectRow[];
+  const owned = all.filter((p) => req.cookies?.[`owner_${p.id}`] === p.owner_key);
+  res.json({ projects: owned.map((p) => wireProject(p, "owner")) });
+});
+
+projectsRouter.get("/:id", authProject, requireAuth, (req, res) => {
+  res.json({ project: wireProject(req.auth!.project, req.auth!.role), role: req.auth!.role });
+});
+
+projectsRouter.patch("/:id", authProject, requireAuth, requireOwner, (req, res) => {
+  const map: Record<string, string> = { name: "name", description: "description" };
+  const sets: string[] = [];
+  const vals: (string | null)[] = [];
+  for (const [k, col] of Object.entries(map)) {
+    if (k in req.body) {
+      sets.push(`${col} = ?`);
+      vals.push((req.body[k] ?? null) as string | null);
+    }
+  }
+  if (sets.length) {
+    vals.push(req.auth!.project.id);
+    db.prepare(`UPDATE projects SET ${sets.join(", ")} WHERE id = ?`).run(...vals);
+  }
+  const fresh = getProjectById(req.auth!.project.id)!;
+  broadcast(fresh.id, { type: "project.updated", project: wireProject(fresh, "guest") });
+  res.json({ project: wireProject(fresh, "owner") });
+});
+
+projectsRouter.delete("/:id", authProject, requireAuth, requireOwner, (req, res) => {
+  db.prepare("DELETE FROM projects WHERE id = ?").run(req.auth!.project.id);
+  res.json({ ok: true });
+});
+
+// Guests claim the share cookie so subsequent requests don't need ?t=
+projectsRouter.post("/:id/claim", (req, res) => {
+  const proj = getProjectById(req.params.id);
+  if (!proj) {
+    res.status(404).json({ error: "Not found" });
+    return;
+  }
+  const token = (req.body?.token as string | undefined) ?? (req.query.t as string | undefined);
+  if (!token || token !== proj.share_token) {
+    res.status(403).json({ error: "Bad token" });
+    return;
+  }
+  res.cookie(`share_${proj.id}`, proj.share_token, {
+    httpOnly: false,
+    sameSite: "lax",
+    maxAge: 1000 * 60 * 60 * 24 * 365,
+  });
+  res.json({ ok: true });
+});

@@ -1,0 +1,144 @@
+import type { Project, Clip, Comment, Role, WorkflowStatus } from "./types";
+
+async function req<T>(input: RequestInfo, init?: RequestInit): Promise<T> {
+  const r = await fetch(input, { credentials: "include", ...init });
+  if (!r.ok) {
+    let msg = `${r.status} ${r.statusText}`;
+    try {
+      const j = (await r.json()) as { error?: string };
+      if (j?.error) msg = j.error;
+    } catch {
+      /* noop */
+    }
+    throw new Error(msg);
+  }
+  if (r.status === 204) return undefined as T;
+  const ct = r.headers.get("content-type") || "";
+  if (ct.includes("application/json")) return r.json() as Promise<T>;
+  return (await r.text()) as unknown as T;
+}
+
+export const api = {
+  health: () => req<{ ok: boolean }>("/api/health"),
+
+  // Projects
+  listMyProjects: () => req<{ projects: Project[] }>("/api/projects"),
+  createProject: (body: { name: string; description?: string | null }) =>
+    req<{ project: Project; ownerKey: string; shareToken: string }>("/api/projects", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  getProject: (id: string, token?: string | null) =>
+    req<{ project: Project; role: Role }>(
+      `/api/projects/${id}${token ? `?t=${encodeURIComponent(token)}` : ""}`,
+    ),
+  updateProject: (id: string, patch: Partial<Project>) =>
+    req<{ project: Project }>(`/api/projects/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    }),
+  deleteProject: (id: string) =>
+    req<{ ok: true }>(`/api/projects/${id}`, { method: "DELETE" }),
+  claimProject: (id: string, token: string) =>
+    req<{ ok: true }>(`/api/projects/${id}/claim`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token }),
+    }),
+
+  // Clips
+  listClips: (projectId: string) =>
+    req<{ clips: Clip[] }>(`/api/projects/${projectId}/clips`),
+  createClip: (projectId: string, body: { name: string }) =>
+    req<{ clip: Clip }>(`/api/projects/${projectId}/clips`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  getClip: (id: string) => req<{ clip: Clip }>(`/api/clips/${id}`),
+  updateClip: (id: string, patch: { name?: string; workflowStatus?: WorkflowStatus; sortOrder?: number }) =>
+    req<{ clip: Clip }>(`/api/clips/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    }),
+  deleteClip: (id: string) => req<{ ok: true }>(`/api/clips/${id}`, { method: "DELETE" }),
+  uploadClipVideo: (
+    id: string,
+    file: File,
+    durationSeconds?: number,
+    onProgress?: (pct: number) => void,
+  ) => {
+    const form = new FormData();
+    form.append("video", file);
+    if (durationSeconds) form.append("durationSeconds", String(durationSeconds));
+    return xhrUpload<{ ok: true; clip: Clip }>(`/api/clips/${id}/video`, form, onProgress);
+  },
+  clipVideoUrl: (id: string) => `/api/clips/${id}/video`,
+
+  // Comments
+  listComments: (clipId: string) =>
+    req<{ comments: Comment[] }>(`/api/clips/${clipId}/comments`),
+  createComment: (
+    clipId: string,
+    body: { t: number | null; body: string; authorName?: string; parentCommentId?: string | null; drawing?: unknown },
+  ) =>
+    req<{ comment: Comment }>(`/api/clips/${clipId}/comments`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  updateComment: (
+    clipId: string,
+    commentId: string,
+    patch: { body?: string; t?: number | null; resolved?: boolean; drawing?: unknown },
+  ) =>
+    req<{ comment: Comment }>(`/api/clips/${clipId}/comments/${commentId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    }),
+  deleteComment: (clipId: string, commentId: string) =>
+    req<{ ok: true }>(`/api/clips/${clipId}/comments/${commentId}`, { method: "DELETE" }),
+
+  // Exports
+  fcpxmlUrl: (clipId: string, includeResolved = false) =>
+    `/api/clips/${clipId}/markers.fcpxml${includeResolved ? "?include=resolved" : ""}`,
+  csvUrl: (clipId: string, includeResolved = false) =>
+    `/api/clips/${clipId}/markers.csv${includeResolved ? "?include=resolved" : ""}`,
+  txtUrl: (clipId: string, includeResolved = false) =>
+    `/api/clips/${clipId}/comments.txt${includeResolved ? "?include=resolved" : ""}`,
+};
+
+function xhrUpload<T>(url: string, body: FormData, onProgress?: (pct: number) => void): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url);
+    xhr.withCredentials = true;
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total);
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(xhr.responseText) as T);
+        } catch {
+          reject(new Error("Bad response"));
+        }
+      } else {
+        let msg = `${xhr.status} ${xhr.statusText}`;
+        try {
+          const j = JSON.parse(xhr.responseText) as { error?: string };
+          if (j?.error) msg = j.error;
+        } catch {
+          /* noop */
+        }
+        reject(new Error(msg));
+      }
+    };
+    xhr.onerror = () => reject(new Error("Network error"));
+    xhr.send(body);
+  });
+}

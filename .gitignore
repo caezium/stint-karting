@@ -1,0 +1,14 @@
+node_modules
+dist
+.DS_Store
+*.log
+.env
+.env.local
+
+server/data/stint.db
+server/data/stint.db-shm
+server/data/stint.db-wal
+server/data/videos/*
+server/data/thumbs/*
+!server/data/videos/.gitkeep
+!server/data/thumbs/.gitkeep

@@ -1,0 +1,85 @@
+@import "tailwindcss";
+
+/* Lawn-derived brutalist palette. */
+@theme {
+  --color-cream:        #f0f0e8;
+  --color-cream-soft:   #e8e8df;
+  --color-ink:          #1a1a1a;
+  --color-ink-soft:     #444444;
+  --color-mute:         #888888;
+  --color-rule:         #cccccc;
+  --color-forest:       #2d5a2d;
+  --color-forest-hover: #3a6a3a;
+  --color-soft-green:   #7cb87c;
+  --color-rework:       #c1701c;
+  --color-done:         #2d5a2d;
+  --color-review:       #4f4f4f;
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+}
+
+html, body, #root {
+  height: 100%;
+  background: var(--color-cream);
+  color: var(--color-ink);
+}
+body {
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "tnum", "cv11";
+}
+
+.tabular { font-variant-numeric: tabular-nums; }
+
+/* Sharp corners everywhere — override Tailwind defaults */
+button, input, textarea, select { border-radius: 0; }
+
+/* Brutalist scrollbar */
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-track { background: var(--color-cream-soft); }
+*::-webkit-scrollbar-thumb { background: var(--color-ink); }
+*::-webkit-scrollbar-thumb:hover { background: var(--color-forest); }
+
+/* Native video controls hidden — we render our own */
+video::-webkit-media-controls { display: none !important; }
+
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.anim-fade { animation: fade-up 140ms ease-out both; }
+
+/* Reusable building blocks */
+.brut-card  { border: 2px solid var(--color-ink); background: var(--color-cream); }
+.brut-rule  { border-color: var(--color-ink); }
+.brut-input { border: 2px solid var(--color-ink); background: var(--color-cream); padding: 0.5rem 0.625rem; }
+.brut-input:focus { outline: 2px solid var(--color-forest); outline-offset: -2px; }
+.brut-btn {
+  border: 2px solid var(--color-ink);
+  background: var(--color-ink);
+  color: var(--color-cream);
+  padding: 0.5rem 0.875rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+}
+.brut-btn:hover { background: var(--color-forest); border-color: var(--color-forest); }
+.brut-btn[disabled] { background: var(--color-mute); border-color: var(--color-mute); cursor: not-allowed; }
+.brut-btn-ghost {
+  border: 2px solid var(--color-ink);
+  background: var(--color-cream);
+  color: var(--color-ink);
+  padding: 0.5rem 0.875rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.brut-btn-ghost:hover { background: var(--color-ink); color: var(--color-cream); }
+
+.brut-link { text-decoration: underline; text-underline-offset: 3px; }
+.brut-link:hover { color: var(--color-forest); }
+
+.heading {
+  font-weight: 900;
+  letter-spacing: -0.025em;
+  line-height: 0.95;
+}

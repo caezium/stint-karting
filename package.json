@@ -1,0 +1,23 @@
+{
+  "name": "stint",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Brutalist video review for race clips. Project → clip → frame-pinned threaded comments. Local-first, no SaaS.",
+  "workspaces": [
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n server,web -c blue,magenta \"npm:dev -w server\" \"npm:dev -w web\"",
+    "build": "npm run build -w web && npm run build -w server",
+    "start": "npm run build && npm start -w server",
+    "typecheck": "npm run typecheck -w server && npm run typecheck -w web",
+    "clean": "rm -rf server/dist web/dist server/data/videos/* server/data/thumbs/* server/data/stint.db*"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
