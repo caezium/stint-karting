@@ -34,8 +34,19 @@ export type Comment = {
   body: string;
   drawing: DrawingData | null;
   resolved: boolean;
+  audio: CommentAudio | null;
+  transcript: string | null;
+  statusTag: "done" | "important" | null;
   createdAt: string;
   updatedAt: string;
+};
+
+export type CommentAudio = {
+  filename: string;
+  mime: string;
+  size: number;
+  duration: number;
+  peaks: number[];
 };
 
 export type DrawingStroke = {

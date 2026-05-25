@@ -1,3 +1,5 @@
+// Wire-format mappers. Hide internal DB column names from the API surface.
+
 import type { ProjectRow, ClipRow, CommentRow } from "./db.js";
 
 export type Role = "owner" | "guest";
@@ -39,6 +41,17 @@ export function wireComment(c: CommentRow) {
     body: c.body,
     drawing: c.drawing_json ? JSON.parse(c.drawing_json) : null,
     resolved: c.resolved === 1,
+    audio: c.audio_filename
+      ? {
+          filename: c.audio_filename,
+          mime: c.audio_mime ?? "audio/webm",
+          size: c.audio_size ?? 0,
+          duration: c.audio_duration_seconds ?? 0,
+          peaks: c.audio_peaks_json ? (JSON.parse(c.audio_peaks_json) as number[]) : [],
+        }
+      : null,
+    transcript: c.transcript,
+    statusTag: c.status_tag as "done" | "important" | null,
     createdAt: c.created_at,
     updatedAt: c.updated_at,
   };

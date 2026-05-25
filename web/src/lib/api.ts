@@ -83,7 +83,14 @@ export const api = {
     req<{ comments: Comment[] }>(`/api/clips/${clipId}/comments`),
   createComment: (
     clipId: string,
-    body: { t: number | null; body: string; authorName?: string; parentCommentId?: string | null; drawing?: unknown },
+    body: {
+      t: number | null;
+      body: string;
+      authorName?: string;
+      parentCommentId?: string | null;
+      drawing?: unknown;
+      hasAudio?: boolean;
+    },
   ) =>
     req<{ comment: Comment }>(`/api/clips/${clipId}/comments`, {
       method: "POST",
@@ -93,7 +100,13 @@ export const api = {
   updateComment: (
     clipId: string,
     commentId: string,
-    patch: { body?: string; t?: number | null; resolved?: boolean; drawing?: unknown },
+    patch: {
+      body?: string;
+      t?: number | null;
+      resolved?: boolean;
+      drawing?: unknown;
+      statusTag?: "done" | "important" | null;
+    },
   ) =>
     req<{ comment: Comment }>(`/api/clips/${clipId}/comments/${commentId}`, {
       method: "PATCH",
@@ -102,6 +115,35 @@ export const api = {
     }),
   deleteComment: (clipId: string, commentId: string) =>
     req<{ ok: true }>(`/api/clips/${clipId}/comments/${commentId}`, { method: "DELETE" }),
+
+  /** Attach an audio recording to a freshly-created comment. */
+  uploadCommentAudio: async (
+    clipId: string,
+    commentId: string,
+    blob: Blob,
+    durationSeconds: number,
+    peaks: number[],
+  ) => {
+    const fd = new FormData();
+    const ext = blob.type.includes("ogg")
+      ? "ogg"
+      : blob.type.includes("mp4")
+        ? "m4a"
+        : blob.type.includes("mpeg")
+          ? "mp3"
+          : blob.type.includes("wav")
+            ? "wav"
+            : "webm";
+    fd.append("audio", blob, `voice.${ext}`);
+    fd.append("durationSeconds", String(durationSeconds));
+    fd.append("peaks", JSON.stringify(peaks));
+    return req<{ comment: Comment }>(`/api/clips/${clipId}/comments/${commentId}/audio`, {
+      method: "POST",
+      body: fd,
+    });
+  },
+  commentAudioUrl: (clipId: string, commentId: string) =>
+    `/api/clips/${clipId}/comments/${commentId}/audio`,
 
   // Exports
   fcpxmlUrl: (clipId: string, includeResolved = false) =>

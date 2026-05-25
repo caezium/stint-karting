@@ -45,15 +45,37 @@ CREATE TABLE IF NOT EXISTS comments (
   t_seconds REAL,
   author_name TEXT NOT NULL,
   author_role TEXT NOT NULL,  -- 'owner' | 'guest'
-  body TEXT NOT NULL,
+  body TEXT NOT NULL,           -- can be empty when the comment is purely a voice note
   drawing_json TEXT,
   resolved INTEGER NOT NULL DEFAULT 0,
+  -- Voice note (optional)
+  audio_filename TEXT,
+  audio_mime TEXT,
+  audio_size INTEGER,
+  audio_duration_seconds REAL,
+  audio_peaks_json TEXT,        -- JSON array of normalized peaks (0..1) for waveform render
+  transcript TEXT,              -- optional, populated by transcribe action
+  -- Status tag (separate axis from resolved, matches flask "Done"/"Important")
+  status_tag TEXT,              -- NULL | 'done' | 'important'
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_comments_clip ON comments(clip_id, t_seconds, created_at);
 CREATE INDEX IF NOT EXISTS idx_comments_parent ON comments(parent_comment_id);
 `);
+
+// Lightweight migrations for existing DBs (idempotent).
+function tryAddColumn(table: string, def: string) {
+  try { db.exec(`ALTER TABLE ${table} ADD COLUMN ${def}`); } catch { /* already exists */ }
+}
+tryAddColumn("comments", "audio_filename TEXT");
+tryAddColumn("comments", "audio_mime TEXT");
+tryAddColumn("comments", "audio_size INTEGER");
+tryAddColumn("comments", "audio_duration_seconds REAL");
+tryAddColumn("comments", "audio_peaks_json TEXT");
+tryAddColumn("comments", "transcript TEXT");
+tryAddColumn("comments", "status_tag TEXT");
+try { db.exec("CREATE INDEX IF NOT EXISTS idx_comments_status ON comments(clip_id, status_tag)"); } catch { /* noop */ }
 
 export type ProjectRow = {
   id: string;
@@ -88,6 +110,13 @@ export type CommentRow = {
   body: string;
   drawing_json: string | null;
   resolved: number;
+  audio_filename: string | null;
+  audio_mime: string | null;
+  audio_size: number | null;
+  audio_duration_seconds: number | null;
+  audio_peaks_json: string | null;
+  transcript: string | null;
+  status_tag: string | null;
   created_at: string;
   updated_at: string;
 };

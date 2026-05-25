@@ -1,8 +1,12 @@
 import { useMemo, useState } from "react";
 import type { Comment, PresenceUser } from "../lib/types";
 import { fmtTime } from "../lib/format";
+import { VoicePlayback } from "./VoicePlayback";
+import { api } from "../lib/api";
 
-type Filter = "all" | "open" | "resolved";
+type Filter = "all" | "open" | "resolved" | "raw" | "done" | "important";
+
+type CommentPatch = { body?: string; resolved?: boolean; statusTag?: "done" | "important" | null };
 
 export function CommentList({
   comments,
@@ -20,7 +24,7 @@ export function CommentList({
   presence: PresenceUser[];
   onSeek: (t: number) => void;
   onReply: (parentId: string, body: string) => Promise<void>;
-  onUpdate: (id: string, patch: { body?: string; resolved?: boolean }) => Promise<void>;
+  onUpdate: (id: string, patch: CommentPatch) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
 }) {
   const [filter, setFilter] = useState<Filter>("all");
@@ -53,6 +57,9 @@ export function CommentList({
   const filtered = topLevel.filter((c) => {
     if (filter === "open") return !c.resolved;
     if (filter === "resolved") return c.resolved;
+    if (filter === "raw") return c.audio !== null;
+    if (filter === "done") return c.statusTag === "done";
+    if (filter === "important") return c.statusTag === "important";
     return true;
   });
 
@@ -71,9 +78,20 @@ export function CommentList({
     all: topLevel.length,
     open: topLevel.filter((c) => !c.resolved).length,
     resolved: topLevel.filter((c) => c.resolved).length,
+    raw: topLevel.filter((c) => c.audio !== null).length,
+    done: topLevel.filter((c) => c.statusTag === "done").length,
+    important: topLevel.filter((c) => c.statusTag === "important").length,
   };
 
-  const filterLabel = filter === "all" ? "All feedback" : filter === "open" ? "Open" : "Resolved";
+  const filterLabels: Record<Filter, string> = {
+    all: "All feedback",
+    open: "Open",
+    resolved: "Resolved",
+    raw: "Raw Recordings",
+    done: "Done",
+    important: "Important",
+  };
+  const filterLabel = filterLabels[filter];
 
   return (
     <div className="flex flex-col min-h-0 h-full">
@@ -91,10 +109,18 @@ export function CommentList({
         <PresenceDots users={presence} />
 
         {filterOpen && (
-          <div className="absolute top-9 left-2 z-20 surface w-56 py-1 anim-fade">
+          <div className="absolute top-9 left-2 z-20 surface w-60 py-1 anim-fade">
             <FilterRow icon="o" label="All feedback" count={counts.all} active={filter === "all"} onClick={() => { setFilter("all"); setFilterOpen(false); }} />
             <FilterRow icon="open" label="Open" count={counts.open} active={filter === "open"} onClick={() => { setFilter("open"); setFilterOpen(false); }} />
             <FilterRow icon="check" label="Resolved" count={counts.resolved} active={filter === "resolved"} onClick={() => { setFilter("resolved"); setFilterOpen(false); }} />
+            <FilterRow icon="wave" label="Raw Recordings" count={counts.raw} active={filter === "raw"} onClick={() => { setFilter("raw"); setFilterOpen(false); }} />
+            {(counts.done > 0 || counts.important > 0) && <div className="my-1 mx-2 h-px bg-border" />}
+            {counts.done > 0 && (
+              <FilterRow icon="done" label="Done" count={counts.done} active={filter === "done"} onClick={() => { setFilter("done"); setFilterOpen(false); }} />
+            )}
+            {counts.important > 0 && (
+              <FilterRow icon="important" label="Important" count={counts.important} active={filter === "important"} onClick={() => { setFilter("important"); setFilterOpen(false); }} />
+            )}
           </div>
         )}
       </div>
@@ -127,7 +153,7 @@ export function CommentList({
   );
 }
 
-function FilterRow({ icon, label, count, active, onClick }: { icon: "o" | "open" | "check"; label: string; count: number; active: boolean; onClick: () => void }) {
+function FilterRow({ icon, label, count, active, onClick }: { icon: "o" | "open" | "check" | "wave" | "done" | "important"; label: string; count: number; active: boolean; onClick: () => void }) {
   return (
     <button
       onClick={onClick}
@@ -137,6 +163,22 @@ function FilterRow({ icon, label, count, active, onClick }: { icon: "o" | "open"
         {icon === "o" && <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="7" cy="7" r="5"/></svg>}
         {icon === "open" && <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="7" cy="7" r="5"/><circle cx="7" cy="7" r="1.5" fill="currentColor"/></svg>}
         {icon === "check" && <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="7" cy="7" r="5"/><path d="M5 7l1.5 1.5L9 6"/></svg>}
+        {icon === "wave" && (
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden>
+            <rect x="2"  y="5.5" width="1" height="3"  rx="0.4"/>
+            <rect x="4"  y="3"   width="1" height="8"  rx="0.4"/>
+            <rect x="6"  y="4.5" width="1" height="5"  rx="0.4"/>
+            <rect x="8"  y="2"   width="1" height="10" rx="0.4"/>
+            <rect x="10" y="5"   width="1" height="4"  rx="0.4"/>
+            <rect x="12" y="6"   width="1" height="2"  rx="0.4"/>
+          </svg>
+        )}
+        {icon === "done" && (
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-success"><path d="M3 7l3 3 5-6" strokeLinecap="round" strokeLinejoin="round"/></svg>
+        )}
+        {icon === "important" && (
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-destructive"><path d="M7 2l5.5 9.5h-11z" strokeLinejoin="round"/><circle cx="7" cy="10" r="0.75" fill="currentColor"/><path d="M7 5.5v3" strokeLinecap="round"/></svg>
+        )}
       </span>
       <span className="flex-1 text-left">{label}</span>
       <span className="text-[11px] tabular text-muted-foreground bg-foreground/8 rounded px-1.5">{count}</span>
@@ -185,7 +227,7 @@ function CommentItem({
   myName: string;
   onSeek: (t: number) => void;
   onReply: (body: string) => Promise<void>;
-  onUpdate: (id: string, patch: { body?: string; resolved?: boolean }) => Promise<void>;
+  onUpdate: (id: string, patch: CommentPatch) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
 }) {
   const [replyOpen, setReplyOpen] = useState(false);
@@ -197,6 +239,13 @@ function CommentItem({
     await onReply(t);
     setReplyText("");
     setReplyOpen(false);
+  };
+
+  const cycleStatus = () => {
+    const order: Array<"done" | "important" | null> = [null, "important", "done"];
+    const idx = order.indexOf(comment.statusTag);
+    const next = order[(idx + 1) % order.length] ?? null;
+    void onUpdate(comment.id, { statusTag: next });
   };
 
   const initial = (comment.authorName.trim()[0] ?? "?").toUpperCase();
@@ -217,8 +266,26 @@ function CommentItem({
                 {fmtTime(comment.t)}
               </button>
             )}
+            {comment.statusTag && (
+              <span className={`chip ${comment.statusTag === "done" ? "chip-done" : "chip-important"}`}>
+                {comment.statusTag === "done" ? "Done" : "Important"}
+              </span>
+            )}
             {/* Hover actions, right-aligned */}
             <div className="ml-auto flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
+              <button
+                onClick={cycleStatus}
+                className="text-[11px] px-2 py-0.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-foreground/8 transition"
+                title={
+                  comment.statusTag === null
+                    ? "Mark Important"
+                    : comment.statusTag === "important"
+                      ? "Mark Done"
+                      : "Clear status"
+                }
+              >
+                {comment.statusTag === null ? "Flag" : comment.statusTag === "important" ? "→ Done" : "Clear"}
+              </button>
               <button
                 onClick={() => onUpdate(comment.id, { resolved: !comment.resolved })}
                 className={`text-[11px] px-2 py-0.5 rounded-full transition ${
@@ -228,7 +295,7 @@ function CommentItem({
                 }`}
                 title={comment.resolved ? "Reopen" : "Mark resolved"}
               >
-                {comment.resolved ? "Done ✓" : "Resolve"}
+                {comment.resolved ? "Resolved ✓" : "Resolve"}
               </button>
               {isMine && (
                 <button
@@ -239,7 +306,25 @@ function CommentItem({
               )}
             </div>
           </div>
-          <div className="text-[14px] leading-snug whitespace-pre-wrap text-foreground mt-0.5">{comment.body}</div>
+          {/* Voice playback (if any) — flask shows the waveform inline at the top of the body */}
+          {comment.audio && (
+            <div className="mt-1.5">
+              <VoicePlayback
+                src={api.commentAudioUrl(comment.clipId, comment.id)}
+                initialPeaks={comment.audio.peaks}
+                initialDuration={comment.audio.duration}
+              />
+            </div>
+          )}
+          {comment.body && (
+            <div className="text-[14px] leading-snug whitespace-pre-wrap text-foreground mt-1">{comment.body}</div>
+          )}
+          {/* Transcript hint (when available) */}
+          {comment.transcript && !comment.body && (
+            <div className="text-[12px] leading-snug whitespace-pre-wrap text-muted-foreground italic mt-1">
+              {comment.transcript}
+            </div>
+          )}
 
           {/* Replies — indented with a curved branch line */}
           {replies.length > 0 && (

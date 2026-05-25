@@ -119,7 +119,33 @@ export function ClipPage() {
   const postComment = async (body: string, t: number | null, parentCommentId: string | null = null) => {
     await api.createComment(id, { t, body, authorName: myName, parentCommentId });
   };
-  const updateComment = async (commentId: string, patch: { body?: string; resolved?: boolean }) => {
+  const postVoiceComment = async (
+    body: string,
+    t: number | null,
+    voice: { blob: Blob; mime: string; durationMs: number; peaks: number[] },
+  ) => {
+    // 1. Create the comment with hasAudio:true so the server holds the broadcast
+    //    until the audio lands. 2. Upload the audio. The server emits comment.created
+    //    after the upload completes.
+    const r = await api.createComment(id, {
+      t,
+      body,
+      authorName: myName,
+      parentCommentId: null,
+      hasAudio: true,
+    });
+    await api.uploadCommentAudio(
+      id,
+      r.comment.id,
+      voice.blob,
+      voice.durationMs / 1000,
+      voice.peaks,
+    );
+  };
+  const updateComment = async (
+    commentId: string,
+    patch: { body?: string; resolved?: boolean; statusTag?: "done" | "important" | null },
+  ) => {
     await api.updateComment(id, commentId, patch);
   };
   const deleteComment = async (commentId: string) => {
@@ -219,9 +245,9 @@ export function ClipPage() {
                 await postComment(body, composerOpen ? composerT : null);
                 setComposerOpen(false);
               }}
-              onFocus={() => {
-                // When the input gets focus from a player+N keypress flow,
-                // composerT is already set. Otherwise null = general feedback.
+              onVoiceSubmit={async (body, voice) => {
+                await postVoiceComment(body, composerOpen ? composerT : null, voice);
+                setComposerOpen(false);
               }}
             />
           </div>
