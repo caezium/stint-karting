@@ -84,7 +84,16 @@ export const api = {
         try {
           const j = JSON.parse(xhr.responseText);
           if (xhr.status >= 200 && xhr.status < 300) resolve(j);
-          else reject(new Error(j.error || `${xhr.status}`));
+          else {
+            // Attach the actionable `docs` block (libxrk-missing case) onto
+            // the Error so the panel can render it as a multiline hint.
+            const err = new Error(j.error || `${xhr.status}`);
+            if (typeof j.docs === "string") {
+              (err as Error & { docs?: string }).docs = j.docs;
+            }
+            if (j.clip) (err as Error & { clip?: Clip }).clip = j.clip;
+            reject(err);
+          }
         } catch {
           reject(new Error(`${xhr.status} ${xhr.statusText}`));
         }
@@ -94,6 +103,10 @@ export const api = {
     });
   },
   clipDataUrl: (clipId: string) => `/api/clips/${clipId}/data`,
+  xrkStatus: () =>
+    req<{ configured: boolean; python?: string; via?: string; reason?: string }>(
+      "/api/xrk-status",
+    ),
   setClipDataSync: (clipId: string, syncOffsetSeconds: number) =>
     req<{ ok: true; clip: Clip }>(`/api/clips/${clipId}/data/sync`, {
       method: "PATCH",

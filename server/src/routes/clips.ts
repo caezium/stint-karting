@@ -11,6 +11,7 @@ import { wireClip } from "../wire.js";
 import { cleanText } from "../text.js";
 import { parseTelemetryCsv, summariseChannels } from "../telemetry.js";
 import { readFileSync } from "node:fs";
+import { convertXrk, isXrkExtension } from "../xrk.js";
 
 export const clipsRouter = Router({ mergeParams: true });
 export const clipMediaRouter = Router({ mergeParams: true });
@@ -68,17 +69,21 @@ const dataUpload = multer({
     filename: (req, file, cb) => {
       const clipId = (req as Request).params.id || (req as Request).params.clipId;
       const e = extname(file.originalname).toLowerCase();
-      const ext = /^\.(csv|tsv|txt)$/.test(e) ? e : ".csv";
+      // We keep the source extension for binary AIM files — we need it back
+      // when we shell out to the converter, and we also retain the .xrk so
+      // the user can re-convert later after upgrading libxrk.
+      const ext = /^\.(csv|tsv|txt|xrk|xrz|drk)$/.test(e) ? e : ".csv";
       cb(null, `${clipId}${ext}`);
     },
   }),
-  limits: { fileSize: 100 * 1024 * 1024 },
+  limits: { fileSize: 200 * 1024 * 1024 }, // .xrk binaries are bigger than CSV exports
   fileFilter: (_req, file, cb) => {
     const ok =
-      /\.(csv|tsv|txt)$/i.test(file.originalname) ||
+      /\.(csv|tsv|txt|xrk|xrz|drk)$/i.test(file.originalname) ||
       file.mimetype === "text/csv" ||
       file.mimetype === "text/tab-separated-values" ||
-      file.mimetype === "text/plain";
+      file.mimetype === "text/plain" ||
+      file.mimetype === "application/octet-stream"; // AIM uploads come in as octet-stream
     cb(null, ok);
   },
 });
@@ -222,38 +227,78 @@ clipMediaRouter.post(
   requireOwner,
   dataUpload.single("data"),
   multerErrorHandler,
-  (req: Request, res: Response) => {
+  async (req: Request, res: Response) => {
     const file = req.file;
     const clip = req.clip!;
     if (!file) {
       res.status(400).json({ error: "No file" });
       return;
     }
+
+    // If the upload is an AIM binary, shell out to xrk_convert.py to produce
+    // a sibling CSV. We keep the .xrk file on disk regardless so the user can
+    // re-convert later after upgrading libxrk. The CSV path is what we then
+    // parse and what the client GETs back.
+    let csvPath = file.path;
+    let xrkPath: string | null = null;
+    if (isXrkExtension(file.originalname) || isXrkExtension(file.path)) {
+      xrkPath = file.path;
+      csvPath = join(TELEMETRY_DIR, `${clip.id}.csv`);
+      const conv = await convertXrk(xrkPath, csvPath);
+      if (!conv.ok) {
+        // Persist the .xrk so the user can either re-attempt later or fetch it
+        // back to convert externally. But return a 422 with actionable detail.
+        db.prepare(
+          `UPDATE clips SET data_filename = ?, data_mime = ?, data_size = ?,
+             data_format = ?, data_row_count = NULL, data_duration_seconds = NULL,
+             data_channels_json = NULL
+           WHERE id = ?`,
+        ).run(basename(xrkPath), "application/octet-stream", file.size, "aim_xrk_unconverted", clip.id);
+        const fresh = getClipById(clip.id)!;
+        const wire = wireClip(fresh);
+        broadcast(fresh.project_id, { type: "clip.updated", clip: wire });
+        res.status(422).json({
+          error: conv.error,
+          docs:
+            "AIM .xrk binaries need libxrk to convert. Either:\n" +
+            "  1. pip install libxrk in any Python ≥3.10, then set STINT_XRK_PYTHON=<path>.\n" +
+            "  2. Convert externally with OpenLap (xrk_convert.py) and drop the resulting CSV.\n" +
+            "Your .xrk is saved server-side so you can re-attempt without re-uploading.",
+          clip: wire,
+        });
+        return;
+      }
+    }
+
     // Parse server-side to get format detection, duration, channel list. The
     // raw file stays on disk so the client can re-parse with whatever sample
     // rate it wants for rendering.
     let raw: string;
     try {
-      raw = readFileSync(file.path, "utf8");
+      raw = readFileSync(csvPath, "utf8");
     } catch {
       res.status(500).json({ error: "Couldn't read uploaded file" });
       return;
     }
     const parsed = parseTelemetryCsv(raw);
     if (parsed.rowCount === 0) {
-      // Tidy up — don't keep an unparseable file around.
       try { unlinkSync(file.path); } catch { /* noop */ }
-      res.status(400).json({ error: "No data rows recognized in that CSV." });
+      if (xrkPath && existsSync(csvPath)) {
+        try { unlinkSync(csvPath); } catch { /* noop */ }
+      }
+      res.status(400).json({ error: "No data rows recognized in that file." });
       return;
     }
-    // Replace any prior telemetry file for this clip.
-    if (clip.data_filename && clip.data_filename !== basename(file.path)) {
+    // Replace any prior telemetry file for this clip (only if it's a different file).
+    if (clip.data_filename && clip.data_filename !== basename(csvPath)) {
       const old = join(TELEMETRY_DIR, clip.data_filename);
-      if (existsSync(old)) {
+      if (existsSync(old) && old !== csvPath && old !== xrkPath) {
         try { unlinkSync(old); } catch { /* noop */ }
       }
     }
     const channels = summariseChannels(parsed.channels);
+    // We persist `data_filename` as the CSV (what GET /data streams). For .xrk
+    // uploads, the original binary lives alongside under the same id.<ext>.
     db.prepare(
       `UPDATE clips SET
          data_filename = ?,
@@ -265,9 +310,9 @@ clipMediaRouter.post(
          data_channels_json = ?
        WHERE id = ?`,
     ).run(
-      basename(file.path),
-      file.mimetype || "text/csv",
-      file.size,
+      basename(csvPath),
+      "text/csv",
+      file.size,  // report the *uploaded* size, not the converted CSV size — closer to user expectation
       parsed.format,
       parsed.rowCount,
       parsed.duration,

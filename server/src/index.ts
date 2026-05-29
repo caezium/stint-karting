@@ -25,6 +25,13 @@ app.get("/api/health", (_req, res) => {
   res.json({ ok: true, version: "0.1.0" });
 });
 
+// Surface the XRK converter status so the upload UI can tell the user
+// whether dropping a raw .xrk will work or not.
+import { xrkStatus } from "./xrk.js";
+app.get("/api/xrk-status", (_req, res) => {
+  res.json(xrkStatus());
+});
+
 app.use("/api/projects", projectsRouter);
 app.use("/api/projects/:projectId/clips", clipsRouter);
 app.use("/api/clips", clipMediaRouter);

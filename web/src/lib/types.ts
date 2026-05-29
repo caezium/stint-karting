@@ -29,7 +29,7 @@ export type ClipDataSummary = {
   filename: string;
   mime: string;
   size: number;
-  format: "aim_csv" | "racebox_csv" | "gopro_te" | "generic_csv" | null;
+  format: "aim_csv" | "racebox_csv" | "gopro_te" | "generic_csv" | "aim_xrk_unconverted" | null;
   rowCount: number;
   duration: number;
   syncOffsetSeconds: number;

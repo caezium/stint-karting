@@ -43,6 +43,7 @@ export function DataPanel({ clip, currentTime, duration, isOwner, onSeek, onClip
   const [parsed, setParsed] = useState<ParsedTelemetry | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorDocs, setErrorDocs] = useState<string | null>(null);
   const [uploading, setUploading] = useState<{ name: string; progress: number } | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [visible, setVisible] = useState<Set<ChannelKey>>(new Set());
@@ -79,6 +80,7 @@ export function DataPanel({ clip, currentTime, duration, isOwner, onSeek, onClip
     async (file: File) => {
       if (!isOwner) return;
       setError(null);
+      setErrorDocs(null);
       setUploading({ name: file.name, progress: 0 });
       try {
         const r = await api.uploadClipData(clip.id, file, (frac) => {
@@ -86,7 +88,12 @@ export function DataPanel({ clip, currentTime, duration, isOwner, onSeek, onClip
         });
         onClipUpdated(r.clip);
       } catch (e) {
-        setError((e as Error).message);
+        const err = e as Error & { docs?: string; clip?: Clip };
+        setError(err.message);
+        if (err.docs) setErrorDocs(err.docs);
+        // Even on 422 the server still attaches a clip with format=aim_xrk_unconverted
+        // so the panel can show "raw .xrk on file, convert me" affordances.
+        if (err.clip) onClipUpdated(err.clip);
       } finally {
         setUploading(null);
       }
@@ -137,7 +144,36 @@ export function DataPanel({ clip, currentTime, duration, isOwner, onSeek, onClip
         fileRef={fileRef}
         uploading={uploading}
         error={error}
+        errorDocs={errorDocs}
       />
+    );
+  }
+
+  // .xrk uploaded but conversion failed: server stores the binary and tags
+  // the format `aim_xrk_unconverted`. Show the actionable docs panel and let
+  // the owner remove / re-attempt.
+  if (clip.data.format === "aim_xrk_unconverted") {
+    return (
+      <div className="border-t border-border bg-background px-4 py-3">
+        <div className="flex items-center justify-between">
+          <div className="text-[12px] text-foreground">
+            <span className="font-medium">AIM .xrk uploaded</span>
+            <span className="text-muted-foreground"> — converter not configured</span>
+          </div>
+          {isOwner && (
+            <button onClick={onRemove} className="text-[11px] text-muted-foreground hover:text-destructive transition" title="Remove">
+              ✕
+            </button>
+          )}
+        </div>
+        <pre className="mt-2 text-[11px] leading-snug text-muted-foreground whitespace-pre-wrap font-mono">
+{errorDocs ??
+`AIM .xrk binaries need libxrk to convert.
+  1. pip install libxrk in any Python ≥3.10, then set STINT_XRK_PYTHON=<path>.
+  2. Convert externally with OpenLap (xrk_convert.py) and drop the resulting CSV.
+Your .xrk is saved server-side so you can re-attempt without re-uploading.`}
+        </pre>
+      </div>
     );
   }
 
@@ -302,6 +338,7 @@ function DropZone({
   fileRef,
   uploading,
   error,
+  errorDocs,
 }: {
   dragOver: boolean;
   onDragOver: () => void;
@@ -310,6 +347,7 @@ function DropZone({
   fileRef: RefObject<HTMLInputElement | null>;
   uploading: { name: string; progress: number } | null;
   error: string | null;
+  errorDocs?: string | null;
 }) {
   return (
     <div className="border-t border-border bg-background">
@@ -328,7 +366,7 @@ function DropZone({
         <input
           ref={fileRef as unknown as React.Ref<HTMLInputElement>}
           type="file"
-          accept=".csv,.tsv,.txt,text/csv"
+          accept=".csv,.tsv,.txt,.xrk,.xrz,.drk,text/csv,application/octet-stream"
           className="hidden"
           onChange={(e) => {
             const f = e.target.files?.[0];
@@ -339,7 +377,7 @@ function DropZone({
         <div className="text-[12px] text-muted-foreground">
           {uploading
             ? <>Uploading {uploading.name} · {Math.round(uploading.progress * 100)}%</>
-            : <><span className="text-foreground/80">+ Drop telemetry CSV</span> <span className="opacity-60 ml-1">— AIM, RaceBox, GoPro TE, generic CSV</span></>
+            : <><span className="text-foreground/80">+ Drop telemetry file</span> <span className="opacity-60 ml-1">— CSV (AIM, RaceBox, GoPro TE, generic) or raw AIM .xrk / .xrz / .drk</span></>
           }
         </div>
         {uploading && (
@@ -348,6 +386,11 @@ function DropZone({
           </div>
         )}
         {error && <div className="mt-1 text-[11px] text-destructive">{error}</div>}
+        {errorDocs && (
+          <pre className="mt-1.5 text-[11px] leading-snug text-muted-foreground whitespace-pre-wrap font-mono text-left max-w-xl mx-auto">
+            {errorDocs}
+          </pre>
+        )}
       </label>
     </div>
   );
