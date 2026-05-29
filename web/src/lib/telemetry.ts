@@ -89,6 +89,12 @@ function detectDelimiter(line: string): string {
   return best;
 }
 
+/** Pull `[unit]` or `(unit)` annotations out of a CSV header column. */
+function extractUnit(name: string): string {
+  const m = /[\[(]([^\])]+)[\])]\s*$/.exec(name);
+  return m ? m[1]!.trim() : "";
+}
+
 function findHeaderLine(lines: string[]): number {
   let best = 0;
   let bestScore = -1;
@@ -199,6 +205,15 @@ export function parseTelemetryClient(raw: string): ParsedTelemetry {
     r++;
   }
 
+  // Per-channel header units, e.g. "GPS Speed [m/s]" -> "m/s".
+  const headerUnit: Partial<Record<ChannelKey, string>> = {};
+  for (const k of CHANNEL_KEYS) {
+    const idx = colMap[k];
+    if (idx === undefined) continue;
+    const u = extractUnit(header[idx] ?? "");
+    if (u) headerUnit[k] = u;
+  }
+
   // Normalize 0..1 throttle/brake to 0..100.
   for (const k of ["throttle", "brake"] as const) {
     const arr = series[k];
@@ -214,6 +229,18 @@ export function parseTelemetryClient(raw: string): ParsedTelemetry {
         if (typeof v === "number") arr[i] = v * 100;
       }
     }
+  }
+
+  // Convert m/s -> km/h for speed (AIM's xrk_convert emits GPS Speed in m/s).
+  // Kart racers + the chart legend default to km/h; rewriting the samples here
+  // keeps the chart axis honest end-to-end.
+  if (series.speed && (headerUnit.speed === "m/s" || headerUnit.speed === "mps")) {
+    const arr = series.speed;
+    for (let i = 0; i < arr.length; i++) {
+      const v = arr[i];
+      if (typeof v === "number") arr[i] = v * 3.6;
+    }
+    headerUnit.speed = "km/h";
   }
 
   // Build channels list with min/max
@@ -234,7 +261,9 @@ export function parseTelemetryClient(raw: string): ParsedTelemetry {
     channels.push({
       key: k,
       display: meta.display,
-      unit: meta.unit,
+      // Prefer the unit annotation from the CSV header — it's the source of
+      // truth for that file's data. Falls back to the canonical metadata.
+      unit: headerUnit[k] || meta.unit,
       color: meta.color,
       group: meta.group,
       min,
