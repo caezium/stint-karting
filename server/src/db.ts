@@ -34,6 +34,15 @@ CREATE TABLE IF NOT EXISTS clips (
   thumb_filename TEXT,
   workflow_status TEXT NOT NULL DEFAULT 'review',  -- 'review' | 'rework' | 'done'
   sort_order INTEGER NOT NULL DEFAULT 0,
+  -- Telemetry / data overlay (all optional, populated when a CSV is uploaded)
+  data_filename TEXT,
+  data_mime TEXT,
+  data_size INTEGER,
+  data_format TEXT,                  -- 'aim_csv' | 'racebox_csv' | 'gopro_te' | 'generic_csv'
+  data_row_count INTEGER,
+  data_duration_seconds REAL,
+  data_channels_json TEXT,           -- JSON array of {key, displayName, unit, min, max}
+  data_sync_offset_seconds REAL NOT NULL DEFAULT 0,  -- video_t = data_t + offset
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_clips_project ON clips(project_id, sort_order);
@@ -77,6 +86,16 @@ tryAddColumn("comments", "transcript TEXT");
 tryAddColumn("comments", "status_tag TEXT");
 try { db.exec("CREATE INDEX IF NOT EXISTS idx_comments_status ON comments(clip_id, status_tag)"); } catch { /* noop */ }
 
+// Telemetry overlay columns on existing `clips` rows
+tryAddColumn("clips", "data_filename TEXT");
+tryAddColumn("clips", "data_mime TEXT");
+tryAddColumn("clips", "data_size INTEGER");
+tryAddColumn("clips", "data_format TEXT");
+tryAddColumn("clips", "data_row_count INTEGER");
+tryAddColumn("clips", "data_duration_seconds REAL");
+tryAddColumn("clips", "data_channels_json TEXT");
+tryAddColumn("clips", "data_sync_offset_seconds REAL NOT NULL DEFAULT 0");
+
 export type ProjectRow = {
   id: string;
   name: string;
@@ -97,6 +116,14 @@ export type ClipRow = {
   thumb_filename: string | null;
   workflow_status: string;
   sort_order: number;
+  data_filename: string | null;
+  data_mime: string | null;
+  data_size: number | null;
+  data_format: string | null;
+  data_row_count: number | null;
+  data_duration_seconds: number | null;
+  data_channels_json: string | null;
+  data_sync_offset_seconds: number;
   created_at: string;
 };
 

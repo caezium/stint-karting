@@ -26,6 +26,18 @@ export function wireClip(c: ClipRow) {
     thumbFilename: c.thumb_filename,
     workflowStatus: c.workflow_status as "review" | "rework" | "done",
     sortOrder: c.sort_order,
+    data: c.data_filename
+      ? {
+          filename: c.data_filename,
+          mime: c.data_mime ?? "text/csv",
+          size: c.data_size ?? 0,
+          format: c.data_format as "aim_csv" | "racebox_csv" | "gopro_te" | "generic_csv" | null,
+          rowCount: c.data_row_count ?? 0,
+          duration: c.data_duration_seconds ?? 0,
+          syncOffsetSeconds: c.data_sync_offset_seconds,
+          channels: c.data_channels_json ? (JSON.parse(c.data_channels_json) as Array<Record<string, unknown>>) : [],
+        }
+      : null,
     createdAt: c.created_at,
   };
 }

@@ -67,6 +67,41 @@ export const api = {
       body: JSON.stringify(patch),
     }),
   deleteClip: (id: string) => req<{ ok: true }>(`/api/clips/${id}`, { method: "DELETE" }),
+
+  /** Upload a telemetry CSV (multipart). Returns the updated clip with `.data`. */
+  uploadClipData: async (clipId: string, file: File, onProgress?: (frac: number) => void) => {
+    const fd = new FormData();
+    fd.append("data", file, file.name);
+    // Use XHR to get progress events (fetch doesn't expose upload progress yet).
+    return new Promise<{ ok: true; clip: Clip }>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `/api/clips/${clipId}/data`);
+      xhr.withCredentials = true;
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total);
+      };
+      xhr.onload = () => {
+        try {
+          const j = JSON.parse(xhr.responseText);
+          if (xhr.status >= 200 && xhr.status < 300) resolve(j);
+          else reject(new Error(j.error || `${xhr.status}`));
+        } catch {
+          reject(new Error(`${xhr.status} ${xhr.statusText}`));
+        }
+      };
+      xhr.onerror = () => reject(new Error("Network error"));
+      xhr.send(fd);
+    });
+  },
+  clipDataUrl: (clipId: string) => `/api/clips/${clipId}/data`,
+  setClipDataSync: (clipId: string, syncOffsetSeconds: number) =>
+    req<{ ok: true; clip: Clip }>(`/api/clips/${clipId}/data/sync`, {
+      method: "PATCH",
+      headers: jsonHeaders,
+      body: JSON.stringify({ syncOffsetSeconds }),
+    }),
+  deleteClipData: (clipId: string) =>
+    req<{ ok: true; clip: Clip }>(`/api/clips/${clipId}/data`, { method: "DELETE" }),
   uploadClipVideo: (
     id: string,
     file: File,

@@ -21,7 +21,28 @@ export type Clip = {
   thumbFilename: string | null;
   workflowStatus: WorkflowStatus;
   sortOrder: number;
+  data: ClipDataSummary | null;
   createdAt: string;
+};
+
+export type ClipDataSummary = {
+  filename: string;
+  mime: string;
+  size: number;
+  format: "aim_csv" | "racebox_csv" | "gopro_te" | "generic_csv" | null;
+  rowCount: number;
+  duration: number;
+  syncOffsetSeconds: number;
+  channels: Array<{
+    key: string;
+    display: string;
+    unit: string;
+    rawHeader: string;
+    color: string;
+    group: string;
+    min: number;
+    max: number;
+  }>;
 };
 
 export type Comment = {

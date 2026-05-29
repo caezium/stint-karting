@@ -9,6 +9,7 @@ import { GuestJoin } from "../components/GuestJoin";
 import { ShareDialog } from "../components/ShareDialog";
 import { WorkflowPill } from "../components/WorkflowPill";
 import { Breadcrumb } from "../components/Shell";
+import { DataPanel } from "../components/DataPanel";
 import { connectWs } from "../lib/ws";
 
 export function ClipPage() {
@@ -23,6 +24,7 @@ export function ClipPage() {
   const [needsGuestName, setNeedsGuestName] = useState(false);
   const [myName, setMyName] = useState("");
   const [currentTime, setCurrentTime] = useState(0);
+  const [videoDuration, setVideoDuration] = useState(0);
   const [composerOpen, setComposerOpen] = useState(false);
   const [composerT, setComposerT] = useState<number | null>(null);
   const [showShare, setShowShare] = useState(false);
@@ -206,21 +208,35 @@ export function ClipPage() {
         </div>
       </header>
 
-      {/* Main: player on left, feedback panel on right */}
+      {/* Main: player + data on left, feedback panel on right */}
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-[1fr_432px] min-h-0 px-3 pb-3 gap-3">
-        {/* Player canvas — rounded, black, full-bleed */}
-        <div className="relative min-h-0 min-w-0 rounded-xl overflow-hidden bg-black">
+        {/* Left column: stacked player (rounded) + data panel beneath */}
+        <div className="flex flex-col min-h-0 min-w-0 gap-2">
+        <div className="relative flex-1 min-h-0 rounded-xl overflow-hidden bg-black">
           <Player
             ref={playerRef}
             src={videoUrl}
             comments={comments}
             onTimeUpdate={setCurrentTime}
+            onLoadedMetadata={setVideoDuration}
             onError={(m) => setError(m)}
             onAddComment={(at) => {
               setComposerT(at);
               setComposerOpen(true);
             }}
           />
+        </div>
+        {/* Data panel — collapsible, sits below the player */}
+        <div className="rounded-xl overflow-hidden border border-border bg-background shrink-0 max-h-[55%] overflow-y-auto">
+          <DataPanel
+            clip={clip}
+            currentTime={currentTime}
+            duration={videoDuration}
+            isOwner={role === "owner"}
+            onSeek={onSeek}
+            onClipUpdated={setClip}
+          />
+        </div>
         </div>
 
         {/* Feedback panel */}
