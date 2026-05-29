@@ -182,9 +182,9 @@ export function ProjectPage() {
 
       <main className="flex-1 max-w-5xl w-full mx-auto px-6 pb-12">
         <div className="text-center pt-8 pb-6">
-          <div className="serif-italic text-4xl text-foreground">{project.name}</div>
+          <div dir="auto" className="serif-italic text-4xl text-foreground">{project.name}</div>
           {project.description && (
-            <p className="text-muted-foreground text-sm mt-2 max-w-2xl mx-auto">{project.description}</p>
+            <p dir="auto" className="text-muted-foreground text-sm mt-2 max-w-2xl mx-auto">{project.description}</p>
           )}
         </div>
 
@@ -227,7 +227,7 @@ export function ProjectPage() {
             <div className="text-[11px] text-muted-foreground mb-1">
               Uploading · {Math.round(uploading.progress * 100)}%
             </div>
-            <div className="text-sm truncate text-foreground">{uploading.name}</div>
+            <div dir="auto" className="text-sm truncate text-foreground">{uploading.name}</div>
             <div className="mt-2 h-1 rounded-full bg-foreground/8 overflow-hidden">
               <div className="h-full bluey-white-gradient transition-[width]" style={{ width: `${uploading.progress * 100}%` }} />
             </div>
@@ -313,7 +313,7 @@ function ClipTile({
           </div>
         </div>
         <div className="px-3 py-2 text-[13px] flex items-center justify-between">
-          <span className="text-foreground truncate">{clip.name}</span>
+          <span dir="auto" className="text-foreground truncate">{clip.name}</span>
           <span className="text-muted-foreground text-[11px] shrink-0 ml-2">{fmtDateShort(clip.createdAt)}</span>
         </div>
         {isOwner && (

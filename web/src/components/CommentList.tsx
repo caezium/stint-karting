@@ -3,6 +3,7 @@ import type { Comment, PresenceUser } from "../lib/types";
 import { fmtTime } from "../lib/format";
 import { VoicePlayback } from "./VoicePlayback";
 import { api } from "../lib/api";
+import { firstGrapheme, isTextComposing } from "../lib/text";
 
 type Filter = "all" | "open" | "resolved" | "raw" | "done" | "important";
 
@@ -192,7 +193,7 @@ function PresenceDots({ users }: { users: PresenceUser[] }) {
   return (
     <div className="flex -space-x-1.5">
       {users.slice(0, 4).map((u, i) => {
-        const initial = (u.name.trim()[0] ?? "?").toUpperCase();
+        const initial = firstGrapheme(u.name);
         const owner = u.role === "owner";
         return (
           <span
@@ -248,7 +249,7 @@ function CommentItem({
     void onUpdate(comment.id, { statusTag: next });
   };
 
-  const initial = (comment.authorName.trim()[0] ?? "?").toUpperCase();
+  const initial = firstGrapheme(comment.authorName);
   const isMine = comment.authorName === myName;
 
   return (
@@ -317,11 +318,11 @@ function CommentItem({
             </div>
           )}
           {comment.body && (
-            <div className="text-[14px] leading-snug whitespace-pre-wrap text-foreground mt-1">{comment.body}</div>
+            <div dir="auto" className="text-[14px] leading-snug whitespace-pre-wrap text-foreground mt-1">{comment.body}</div>
           )}
           {/* Transcript hint (when available) */}
           {comment.transcript && !comment.body && (
-            <div className="text-[12px] leading-snug whitespace-pre-wrap text-muted-foreground italic mt-1">
+            <div dir="auto" className="text-[12px] leading-snug whitespace-pre-wrap text-muted-foreground italic mt-1">
               {comment.transcript}
             </div>
           )}
@@ -355,11 +356,13 @@ function CommentItem({
                 value={replyText}
                 onChange={(e) => setReplyText(e.target.value)}
                 onKeyDown={(e) => {
+                  if (isTextComposing(e)) return;
                   if (e.key === "Escape") { setReplyOpen(false); setReplyText(""); }
                   if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); submitReply(); }
                 }}
                 rows={1}
                 placeholder="Reply…"
+                dir="auto"
                 className="bare-input text-[14px] flex-1 resize-none py-1 px-2 rounded-md bg-foreground/5"
               />
               <button onClick={submitReply} disabled={!replyText.trim()} className="pill-light !py-1 !px-3">Send</button>
@@ -372,7 +375,7 @@ function CommentItem({
 }
 
 function ReplyItem({ reply, isMine, onDelete }: { reply: Comment; isMine: boolean; onDelete: () => void }) {
-  const initial = (reply.authorName.trim()[0] ?? "?").toUpperCase();
+  const initial = firstGrapheme(reply.authorName);
   return (
     <li className="relative pl-6 group/r">
       {/* Curved branch — flask uses an L-shape SVG from the parent avatar */}
@@ -391,7 +394,7 @@ function ReplyItem({ reply, isMine, onDelete }: { reply: Comment; isMine: boolea
       <div className="flex items-start gap-2">
         <Avatar initial={initial} owner={reply.authorRole === "owner"} small />
         <div className="min-w-0 flex-1">
-          <div className="text-[14px] leading-snug whitespace-pre-wrap text-foreground">{reply.body}</div>
+          <div dir="auto" className="text-[14px] leading-snug whitespace-pre-wrap text-foreground">{reply.body}</div>
         </div>
         {isMine && (
           <button

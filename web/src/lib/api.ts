@@ -18,6 +18,8 @@ async function req<T>(input: RequestInfo, init?: RequestInit): Promise<T> {
   return (await r.text()) as unknown as T;
 }
 
+const jsonHeaders = { "Content-Type": "application/json; charset=utf-8" };
+
 export const api = {
   health: () => req<{ ok: boolean }>("/api/health"),
 
@@ -26,7 +28,7 @@ export const api = {
   createProject: (body: { name: string; description?: string | null }) =>
     req<{ project: Project; ownerKey: string; shareToken: string }>("/api/projects", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: jsonHeaders,
       body: JSON.stringify(body),
     }),
   getProject: (id: string, token?: string | null) =>
@@ -36,7 +38,7 @@ export const api = {
   updateProject: (id: string, patch: Partial<Project>) =>
     req<{ project: Project }>(`/api/projects/${id}`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: jsonHeaders,
       body: JSON.stringify(patch),
     }),
   deleteProject: (id: string) =>
@@ -44,7 +46,7 @@ export const api = {
   claimProject: (id: string, token: string) =>
     req<{ ok: true }>(`/api/projects/${id}/claim`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: jsonHeaders,
       body: JSON.stringify({ token }),
     }),
 
@@ -54,14 +56,14 @@ export const api = {
   createClip: (projectId: string, body: { name: string }) =>
     req<{ clip: Clip }>(`/api/projects/${projectId}/clips`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: jsonHeaders,
       body: JSON.stringify(body),
     }),
   getClip: (id: string) => req<{ clip: Clip }>(`/api/clips/${id}`),
   updateClip: (id: string, patch: { name?: string; workflowStatus?: WorkflowStatus; sortOrder?: number }) =>
     req<{ clip: Clip }>(`/api/clips/${id}`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: jsonHeaders,
       body: JSON.stringify(patch),
     }),
   deleteClip: (id: string) => req<{ ok: true }>(`/api/clips/${id}`, { method: "DELETE" }),
@@ -94,7 +96,7 @@ export const api = {
   ) =>
     req<{ comment: Comment }>(`/api/clips/${clipId}/comments`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: jsonHeaders,
       body: JSON.stringify(body),
     }),
   updateComment: (
@@ -110,7 +112,7 @@ export const api = {
   ) =>
     req<{ comment: Comment }>(`/api/clips/${clipId}/comments/${commentId}`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: jsonHeaders,
       body: JSON.stringify(patch),
     }),
   deleteComment: (clipId: string, commentId: string) =>

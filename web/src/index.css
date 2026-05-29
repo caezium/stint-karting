@@ -1,3 +1,5 @@
+/* Pull the actual EB Garamond italic that flask uses. */
+@import url("https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;1,400;1,500&display=swap");
 @import "tailwindcss";
 
 /*
@@ -66,9 +68,6 @@
   --font-serif: "EB Garamond", "Georgia", serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 }
-
-/* Pull the actual EB Garamond italic that flask uses. */
-@import url("https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;1,400;1,500&display=swap");
 
 html, body, #root {
   height: 100%;

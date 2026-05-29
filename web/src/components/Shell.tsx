@@ -61,14 +61,14 @@ export function Breadcrumb({ items }: { items: BreadcrumbItem[] }) {
                       <path d="M2 4.5a1 1 0 0 1 1-1h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/>
                     </svg>
                   )}
-                  <span className="truncate">{it.label}</span>
+                  <span dir="auto" className="truncate">{it.label}</span>
                 </span>
               </BreadcrumbLink>
             );
           case "text":
             return (
               <BreadcrumbLink key={i} to={it.to}>
-                <span className={`text-[14px] truncate max-w-[260px] ${it.muted ? "text-muted-foreground" : "text-foreground"}`}>
+                <span dir="auto" className={`text-[14px] truncate max-w-[260px] ${it.muted ? "text-muted-foreground" : "text-foreground"}`}>
                   {it.label}
                 </span>
               </BreadcrumbLink>

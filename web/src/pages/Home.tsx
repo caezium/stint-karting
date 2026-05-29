@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import type { Project } from "../lib/types";
 import { fmtDateShort } from "../lib/format";
+import { isTextComposing } from "../lib/text";
 
 /**
  * Flask-style dashboard:
@@ -71,6 +72,7 @@ function Sidebar({ projects }: { projects: Project[] | null }) {
         <svg className="absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden><circle cx="6" cy="6" r="4"/><path d="m9 9 3 3" strokeLinecap="round"/></svg>
         <input
           placeholder="Search"
+          dir="auto"
           className="w-full bg-transparent border border-transparent hover:border-border focus:border-border rounded-md py-1.5 pl-7 pr-2 text-[13px] text-foreground placeholder:text-muted-foreground outline-none transition"
         />
       </div>
@@ -90,7 +92,7 @@ function Sidebar({ projects }: { projects: Project[] | null }) {
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                 <path d="M2 4.5a1 1 0 0 1 1-1h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/>
               </svg>
-              <span className="truncate">{p.name}</span>
+              <span dir="auto" className="truncate">{p.name}</span>
             </Link>
           ))
         )}
@@ -149,8 +151,13 @@ function CreateProjectCard({ onCreate }: { onCreate: (id: string) => void }) {
           ref={ref}
           value={name}
           onChange={(e) => { setErr(null); setName(e.target.value); }}
-          onKeyDown={(e) => { if (e.key === "Enter") create(); if (e.key === "Escape") setOpen(false); }}
+          onKeyDown={(e) => {
+            if (isTextComposing(e)) return;
+            if (e.key === "Enter") create();
+            if (e.key === "Escape") setOpen(false);
+          }}
           placeholder="Adams Weekend"
+          dir="auto"
           className="bare-input bg-foreground/5 border border-border rounded-md px-3 py-1.5 text-[14px]"
         />
         <button onClick={create} disabled={busy || !name.trim()} className="pill-light">
@@ -176,7 +183,7 @@ function ProjectTile({ project }: { project: Project }) {
           </svg>
         </div>
         <div className="px-3 py-2 text-[13px] flex items-center justify-between">
-          <span className="text-foreground truncate">{project.name}</span>
+          <span dir="auto" className="text-foreground truncate">{project.name}</span>
           <span className="text-muted-foreground text-[11px] shrink-0 ml-2">{fmtDateShort(project.createdAt)}</span>
         </div>
       </Link>

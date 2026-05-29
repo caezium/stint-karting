@@ -1,4 +1,5 @@
 import type { PresenceUser } from "../lib/types";
+import { firstGrapheme } from "../lib/text";
 
 /** Compact avatar stack used in top bars. Inline-style version lives inside CommentList. */
 export function PresenceBar({ users }: { users: PresenceUser[] }) {
@@ -7,7 +8,7 @@ export function PresenceBar({ users }: { users: PresenceUser[] }) {
     <div className="flex items-center gap-1.5">
       <div className="flex -space-x-1.5">
         {users.slice(0, 5).map((u, i) => {
-          const initial = (u.name.trim()[0] ?? "?").toUpperCase();
+          const initial = firstGrapheme(u.name);
           const owner = u.role === "owner";
           return (
             <span

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { fmtTime } from "../lib/format";
 import { canRecord, createRecorder, fmtClockMs, type RecordingHandle } from "../lib/audio";
+import { isTextComposing } from "../lib/text";
 
 /**
  * Composer.
@@ -147,10 +148,12 @@ export function CommentComposer({
           value={body}
           onChange={(e) => { setBody(e.target.value); autoResize(); }}
           onKeyDown={(e) => {
+            if (isTextComposing(e)) return;
             if (e.key === "Escape") { e.preventDefault(); onCancel?.(); }
             else if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); submitText(); }
           }}
           placeholder={placeholder}
+          dir="auto"
           className="bare-input text-[14px] resize-none"
           rows={1}
         />
@@ -203,6 +206,7 @@ export function CommentComposer({
             onChange={(e) => { setBody(e.target.value); autoResize(); }}
             onFocus={() => onFocus?.()}
             onKeyDown={(e) => {
+              if (isTextComposing(e)) return;
               if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
                 e.preventDefault();
                 if (voice.kind === "preview") void submitVoice();
@@ -210,6 +214,7 @@ export function CommentComposer({
               }
             }}
             placeholder={voice.kind === "preview" ? "Add a note (optional)…" : placeholder}
+            dir="auto"
             className="bare-input text-[14px] resize-none py-1"
             rows={1}
           />

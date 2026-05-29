@@ -8,6 +8,7 @@ import { authClip, requireAuth } from "../auth.js";
 import { broadcast } from "../ws.js";
 import { wireComment } from "../wire.js";
 import { AUDIO_DIR } from "../storage.js";
+import { cleanText, limitText } from "../text.js";
 
 export const commentsRouter = Router({ mergeParams: true });
 
@@ -59,7 +60,7 @@ commentsRouter.post("/:clipId/comments", authClip, requireAuth, (req, res) => {
     drawing?: unknown;
     hasAudio?: boolean;
   };
-  const trimmedBody = typeof body === "string" ? body.trim() : "";
+  const trimmedBody = typeof body === "string" ? limitText(body.trim(), 5000) : "";
   // Voice-only comments are allowed: body can be empty if hasAudio=true.
   if (!trimmedBody && !hasAudio) {
     res.status(400).json({ error: "Body or audio required" });
@@ -67,7 +68,7 @@ commentsRouter.post("/:clipId/comments", authClip, requireAuth, (req, res) => {
   }
   const id = nanoid(12);
   const role = req.auth!.role;
-  const name = (authorName ?? "").trim().slice(0, 60) || (role === "owner" ? "Owner" : "Guest");
+  const name = cleanText(authorName, role === "owner" ? "Owner" : "Guest", 60);
   const ts = typeof t === "number" && Number.isFinite(t) && t >= 0 ? t : null;
   const parentId =
     typeof parentCommentId === "string" && parentCommentId
@@ -111,7 +112,7 @@ commentsRouter.patch("/:clipId/comments/:commentId", authClip, requireAuth, (req
   const vals: (string | number | null)[] = [];
   if (typeof body === "string" && body.trim() && (isAuthor || req.auth!.role === "owner")) {
     sets.push("body = ?");
-    vals.push(body.trim());
+    vals.push(limitText(body.trim(), 5000));
   }
   if ((typeof t === "number" || t === null) && (isAuthor || req.auth!.role === "owner")) {
     sets.push("t_seconds = ?");

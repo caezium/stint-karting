@@ -20,6 +20,7 @@ export function GuestJoin({ onSubmit }: { onSubmit: (name: string) => void }) {
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="What's your name?"
+            dir="auto"
             className="w-full bg-foreground/5 border border-border rounded-full px-4 py-2 text-[14px] text-center text-foreground placeholder:text-muted-foreground outline-none focus:border-foreground/30 transition"
           />
           <button type="submit" disabled={!name.trim()} className="pill-light w-full justify-center">

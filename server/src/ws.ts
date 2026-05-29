@@ -1,6 +1,7 @@
 import type { Server as HttpServer, IncomingMessage } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
 import { getProjectById } from "./auth.js";
+import { cleanText } from "./text.js";
 
 type Client = {
   ws: WebSocket;
@@ -82,7 +83,7 @@ export function attachWsServer(server: HttpServer) {
         ws,
         projectId: proj.id,
         role,
-        name: (parsed.name || "guest").slice(0, 60),
+        name: cleanText(parsed.name, "guest", 60),
         id: `c${++_id}`,
       };
       let set = clients.get(proj.id);

@@ -8,6 +8,7 @@ import { authProject, authClip, getClipById, requireAuth, requireOwner } from ".
 import { VIDEO_DIR } from "../storage.js";
 import { broadcast } from "../ws.js";
 import { wireClip } from "../wire.js";
+import { cleanText } from "../text.js";
 
 export const clipsRouter = Router({ mergeParams: true });
 export const clipMediaRouter = Router({ mergeParams: true });
@@ -90,7 +91,7 @@ clipsRouter.get("/", authProject, requireAuth, (req, res) => {
 
 clipsRouter.post("/", authProject, requireAuth, requireOwner, (req, res) => {
   const id = nanoid(12);
-  const { name = "Untitled clip" } = (req.body ?? {}) as { name?: string };
+  const name = cleanText((req.body ?? {}).name, "Untitled clip", 200);
   const maxOrder = (
     db
       .prepare("SELECT COALESCE(MAX(sort_order), 0) + 1 AS next FROM clips WHERE project_id = ?")
@@ -98,7 +99,7 @@ clipsRouter.post("/", authProject, requireAuth, requireOwner, (req, res) => {
   )?.next ?? 1;
   db.prepare(
     `INSERT INTO clips (id, project_id, name, sort_order) VALUES (?, ?, ?, ?)`,
-  ).run(id, req.auth!.project.id, name.slice(0, 200) || "Untitled clip", maxOrder);
+  ).run(id, req.auth!.project.id, name, maxOrder);
   const row = db.prepare("SELECT * FROM clips WHERE id = ?").get(id) as ClipRow;
   const wire = wireClip(row);
   broadcast(req.auth!.project.id, { type: "clip.created", clip: wire });

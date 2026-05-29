@@ -4,6 +4,7 @@ import { db, type ProjectRow } from "../db.js";
 import { authProject, getProjectById, requireAuth, requireOwner } from "../auth.js";
 import { broadcast } from "../ws.js";
 import { wireProject } from "../wire.js";
+import { cleanText, limitText } from "../text.js";
 
 export const projectsRouter = Router();
 
@@ -11,7 +12,12 @@ projectsRouter.post("/", (req, res) => {
   const id = nanoid(10);
   const ownerKey = nanoid(40);
   const shareToken = nanoid(16);
-  const { name = "Untitled project", description = null } = (req.body ?? {}) as Record<string, string | null>;
+  const raw = (req.body ?? {}) as Record<string, unknown>;
+  const name = cleanText(raw.name, "Untitled project", 120);
+  const description =
+    typeof raw.description === "string" && raw.description.trim()
+      ? limitText(raw.description.trim(), 500)
+      : null;
 
   db.prepare(
     `INSERT INTO projects (id, name, description, owner_key, share_token) VALUES (?, ?, ?, ?, ?)`,
@@ -44,7 +50,9 @@ projectsRouter.patch("/:id", authProject, requireAuth, requireOwner, (req, res) 
   for (const [k, col] of Object.entries(map)) {
     if (k in req.body) {
       sets.push(`${col} = ?`);
-      vals.push((req.body[k] ?? null) as string | null);
+      if (col === "name") vals.push(cleanText(req.body[k], "Untitled project", 120));
+      else if (typeof req.body[k] === "string" && req.body[k].trim()) vals.push(limitText(req.body[k].trim(), 500));
+      else vals.push(null);
     }
   }
   if (sets.length) {
