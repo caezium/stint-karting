@@ -233,6 +233,7 @@ export function ClipPage() {
             currentTime={currentTime}
             duration={videoDuration}
             isOwner={role === "owner"}
+            comments={comments}
             onSeek={onSeek}
             onClipUpdated={setClip}
           />

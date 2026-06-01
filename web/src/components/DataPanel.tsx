@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { api } from "../lib/api";
-import type { Clip } from "../lib/types";
+import type { Clip, Comment } from "../lib/types";
 import {
   parseTelemetryClient,
   sampleIndexAt,
@@ -34,11 +34,13 @@ type Props = {
   currentTime: number;
   duration: number;
   isOwner: boolean;
+  /** Comments are forwarded so each chart can render pins at the moments they were left. */
+  comments?: Comment[];
   onSeek: (t: number) => void;
   onClipUpdated: (clip: Clip) => void;
 };
 
-export function DataPanel({ clip, currentTime, duration, isOwner, onSeek, onClipUpdated }: Props) {
+export function DataPanel({ clip, currentTime, duration, isOwner, comments = [], onSeek, onClipUpdated }: Props) {
   const [collapsed, setCollapsed] = useState(false);
   const [parsed, setParsed] = useState<ParsedTelemetry | null>(null);
   const [loading, setLoading] = useState(false);
@@ -272,6 +274,7 @@ Your .xrk is saved server-side so you can re-attempt without re-uploading.`}
                   duration={parsed.duration}
                   videoDuration={duration}
                   offset={offset}
+                  comments={comments}
                   onSeek={onSeek}
                 />
               ))}
@@ -406,6 +409,7 @@ function ChannelChart({
   duration,
   videoDuration,
   offset,
+  comments,
   onSeek,
 }: {
   channel: ParsedChannel;
@@ -415,6 +419,7 @@ function ChannelChart({
   duration: number;
   videoDuration: number;
   offset: number;
+  comments: Comment[];
   onSeek: (videoT: number) => void;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -572,6 +577,30 @@ function ChannelChart({
           style={{ left: `calc(${playPct * 100}% - 0.75px)` }}
         />
       )}
+      {/* Comment markers — pinned at the data-time that maps to each top-level
+       * comment's video-time (commentDataT = comment.t - offset). Renders as
+       * thin green vertical strips with a small dot at top, always visible. */}
+      {duration > 0 && comments
+        .filter((c) => !c.parentCommentId && c.t !== null && !c.resolved)
+        .map((c) => {
+          const commentDataT = (c.t ?? 0) - offset;
+          if (commentDataT < 0 || commentDataT > duration) return null;
+          const pct = (commentDataT / duration) * 100;
+          return (
+            <div
+              key={c.id}
+              className="absolute top-0 bottom-0 w-[2px] bg-success/70 hover:bg-success pointer-events-auto cursor-pointer transition-colors"
+              style={{ left: `calc(${pct}% - 1px)` }}
+              title={`${c.body.slice(0, 80)} — click to seek`}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (c.t !== null) onSeek(Math.max(0, Math.min(videoDuration, c.t)));
+              }}
+            >
+              <span className="absolute -top-0.5 -left-0.5 w-[5px] h-[5px] rounded-full bg-success ring-1 ring-black/40" />
+            </div>
+          );
+        })}
     </div>
   );
 }

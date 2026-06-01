@@ -119,6 +119,26 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
       onMouseEnter={() => setHoveringPlayer(true)}
       onMouseLeave={() => setHoveringPlayer(false)}
     >
+      {/* Always-visible marker strip — sits at the bottom edge of the player,
+       * shows where comments are pinned even when the gradient overlay is
+       * hidden. Above the gradient layer (z-40) so it's visible at all times,
+       * but pointer-events:none so it doesn't intercept clicks on the player. */}
+      {src && d > 0 && pins.length > 0 && (
+        <div className="pointer-events-none absolute left-0 right-0 bottom-0 z-40 h-1.5">
+          {pins.map((c) => {
+            const left = Math.min(100, Math.max(0, ((c.t ?? 0) / d) * 100));
+            return (
+              <span
+                key={c.id}
+                title={`${fmtTime(c.t)} — ${c.body.slice(0, 80)}`}
+                className="absolute top-0 bottom-0 w-[3px] bg-success rounded-sm shadow-[0_0_0_1px_rgba(0,0,0,0.7)]"
+                style={{ left: `calc(${left}% - 1.5px)` }}
+              />
+            );
+          })}
+        </div>
+      )}
+
       {src ? (
         <video
           ref={videoRef}
