@@ -137,11 +137,11 @@ export function ClipPage() {
   const postVoiceComment = async (
     body: string,
     t: number | null,
-    voice: { blob: Blob; mime: string; durationMs: number; peaks: number[] },
+    voice: { blob: Blob; mime: string; durationMs: number; peaks: number[]; transcript?: string },
   ) => {
     // 1. Create the comment with hasAudio:true so the server holds the broadcast
-    //    until the audio lands. 2. Upload the audio. The server emits comment.created
-    //    after the upload completes.
+    //    until the audio lands. 2. Upload the audio (+ transcript). The server
+    //    emits comment.created after the upload completes.
     const r = await api.createComment(id, {
       t,
       body,
@@ -155,6 +155,7 @@ export function ClipPage() {
       voice.blob,
       voice.durationMs / 1000,
       voice.peaks,
+      voice.transcript,
     );
   };
   const updateComment = async (

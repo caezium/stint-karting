@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { fmtClock } from "../lib/format";
-import { canRecord, createRecorder, fmtClockMs, type RecordingHandle } from "../lib/audio";
+import { canRecord, createRecorder, fmtClockMs, canTranscribe, createTranscriber, type RecordingHandle, type TranscriberHandle } from "../lib/audio";
 import { isTextComposing } from "../lib/text";
 
 /**
@@ -28,7 +28,10 @@ type VoiceSubmit = {
   mime: string;
   durationMs: number;
   peaks: number[];
+  transcript?: string;
 };
+
+const TX_KEY = "stint:autoTranscribe";
 
 export function CommentComposer({
   t,
@@ -56,14 +59,28 @@ export function CommentComposer({
   const [error, setError] = useState<string | null>(null);
   const [textMode, setTextMode] = useState(!alwaysOn);
   const [pinnedT, setPinnedT] = useState<number | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
+  const [autoTx, setAutoTx] = useState(() => {
+    try { return localStorage.getItem(TX_KEY) !== "0"; } catch { return true; }
+  });
   const taRef = useRef<HTMLTextAreaElement>(null);
+  const txRef = useRef<TranscriberHandle | null>(null);
   const recorderSupported = canRecord();
+  const transcribeSupported = canTranscribe();
 
   type VoiceState =
     | { kind: "idle" }
     | { kind: "recording"; handle: RecordingHandle }
-    | { kind: "preview"; blob: Blob; mime: string; durationMs: number; peaks: number[]; url: string };
+    | { kind: "preview"; blob: Blob; mime: string; durationMs: number; peaks: number[]; url: string; transcript: string };
   const [voice, setVoice] = useState<VoiceState>({ kind: "idle" });
+
+  const toggleAutoTx = () => {
+    setAutoTx((v) => {
+      const next = !v;
+      try { localStorage.setItem(TX_KEY, next ? "1" : "0"); } catch { /* noop */ }
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (autoFocus) taRef.current?.focus();
@@ -116,6 +133,11 @@ export function CommentComposer({
     try {
       const handle = await createRecorder();
       await handle.start();
+      // Kick off live transcription in parallel (best-effort, opt-in).
+      if (autoTx && transcribeSupported) {
+        txRef.current = createTranscriber();
+        txRef.current?.start();
+      }
       setVoice({ kind: "recording", handle });
     } catch (e) {
       setError((e as Error).message ?? "Couldn't access the microphone.");
@@ -125,11 +147,20 @@ export function CommentComposer({
   const stopRecording = async () => {
     if (voice.kind !== "recording") return;
     const r = await voice.handle.stop();
+    let transcript = "";
+    if (txRef.current) {
+      txRef.current.stop();
+      // Give the recogniser a tick to flush its final result.
+      await new Promise((res) => setTimeout(res, 350));
+      transcript = txRef.current.text;
+      txRef.current = null;
+    }
     const url = URL.createObjectURL(r.blob);
-    setVoice({ kind: "preview", blob: r.blob, mime: r.mime, durationMs: r.durationMs, peaks: r.peaks, url });
+    setVoice({ kind: "preview", blob: r.blob, mime: r.mime, durationMs: r.durationMs, peaks: r.peaks, url, transcript });
   };
 
   const cancelRecording = () => {
+    if (txRef.current) { txRef.current.stop(); txRef.current = null; }
     if (voice.kind === "recording") voice.handle.cancel();
     if (voice.kind === "preview") URL.revokeObjectURL(voice.url);
     setVoice({ kind: "idle" });
@@ -146,6 +177,7 @@ export function CommentComposer({
         mime: voice.mime,
         durationMs: voice.durationMs,
         peaks: voice.peaks,
+        transcript: voice.transcript || undefined,
       });
       URL.revokeObjectURL(voice.url);
       setVoice({ kind: "idle" });
@@ -196,9 +228,36 @@ export function CommentComposer({
   const showTextInput = (textMode || voice.kind === "preview") && voice.kind !== "recording";
 
   return (
-    <div className="rounded-2xl bg-foreground/[0.04] border border-foreground/[0.07] px-3.5 py-3 transition-colors">
+    <div className="relative rounded-2xl bg-foreground/[0.04] border border-foreground/[0.07] px-3.5 py-3 transition-colors">
+      {/* Settings popover (auto-transcribe toggle) */}
+      {showSettings && (
+        <>
+          <div className="fixed inset-0 z-30" onClick={() => setShowSettings(false)} />
+          <div className="absolute bottom-full right-0 mb-2 z-40 glass-menu w-64 p-2 anim-fade">
+            <button
+              onClick={() => { if (transcribeSupported) toggleAutoTx(); }}
+              disabled={!transcribeSupported}
+              className="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg hover:bg-foreground/8 transition text-left disabled:opacity-50 disabled:hover:bg-transparent"
+            >
+              <span className="text-muted-foreground">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><path d="M8 2v8M5.5 4.5v3M10.5 4.5v3M3 6.5v1M13 6.5v1M5 12.5h6"/></svg>
+              </span>
+              <span className="flex-1 min-w-0">
+                <span className="block text-[13px] text-foreground leading-tight">Transcribe voice notes</span>
+                <span className="block text-[11px] text-muted-foreground leading-tight">
+                  {transcribeSupported ? "Uses your browser's speech recognition" : "Not supported in this browser"}
+                </span>
+              </span>
+              <span className={`shrink-0 w-8 h-[18px] rounded-full transition-colors relative ${autoTx && transcribeSupported ? "bg-success/80" : "bg-foreground/15"}`}>
+                <span className={`absolute top-[2px] w-[14px] h-[14px] rounded-full bg-foreground transition-all ${autoTx && transcribeSupported ? "left-[16px]" : "left-[2px]"}`} />
+              </span>
+            </button>
+          </div>
+        </>
+      )}
+
       {voice.kind === "recording" && (
-        <RecordingRow handle={voice.handle} onStop={stopRecording} onCancel={cancelRecording} />
+        <RecordingRow handle={voice.handle} onStop={stopRecording} onCancel={cancelRecording} transcribing={autoTx && transcribeSupported} />
       )}
 
       {voice.kind === "preview" && (
@@ -206,6 +265,7 @@ export function CommentComposer({
           url={voice.url}
           peaks={voice.peaks}
           durationMs={voice.durationMs}
+          transcript={voice.transcript}
           onRetake={() => { URL.revokeObjectURL(voice.url); setVoice({ kind: "idle" }); void startRecording(); }}
           onDiscard={cancelRecording}
         />
@@ -230,7 +290,12 @@ export function CommentComposer({
                 Press <span className="kbd">⏎</span> to <span className="font-medium">Record Feedback</span>
               </span>
             </button>
-            <button className="icon-btn !w-7 !h-7" title="Recording settings" aria-label="Recording settings">
+            <button
+              onClick={() => setShowSettings((v) => !v)}
+              className={`icon-btn !w-7 !h-7 ${autoTx && transcribeSupported ? "text-foreground" : ""}`}
+              title="Recording settings"
+              aria-label="Recording settings"
+            >
               <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3">
                 <circle cx="8" cy="8" r="2" />
                 <path d="M8 1.5v1.6M8 12.9v1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M1.5 8h1.6M12.9 8h1.6M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1" strokeLinecap="round" />
@@ -314,10 +379,12 @@ function RecordingRow({
   handle,
   onStop,
   onCancel,
+  transcribing = false,
 }: {
   handle: RecordingHandle;
   onStop: () => void;
   onCancel: () => void;
+  transcribing?: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [elapsed, setElapsed] = useState(0);
@@ -358,6 +425,11 @@ function RecordingRow({
       <span className="w-2 h-2 rounded-full bg-destructive animate-pulse shrink-0" aria-label="Recording" />
       <button onClick={onCancel} className="text-[11px] text-muted-foreground hover:text-foreground" title="Discard">Cancel</button>
       <canvas ref={canvasRef} className="flex-1 h-6" />
+      {transcribing && (
+        <span className="text-[10px] text-muted-foreground shrink-0 flex items-center gap-1" title="Transcribing your voice note">
+          <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M8 2v8M5.5 4.5v3M10.5 4.5v3M3 6.5v1M13 6.5v1"/></svg>
+        </span>
+      )}
       <span className="text-[11px] font-mono tabular text-muted-foreground shrink-0 w-10 text-right">{fmtClockMs(elapsed)}</span>
       <button
         onClick={onStop}
@@ -374,12 +446,14 @@ function PreviewRow({
   url,
   peaks,
   durationMs,
+  transcript,
   onRetake,
   onDiscard,
 }: {
   url: string;
   peaks: number[];
   durationMs: number;
+  transcript?: string;
   onRetake: () => void;
   onDiscard: () => void;
 }) {
@@ -415,39 +489,50 @@ function PreviewRow({
 
   const playPct = durationMs > 0 ? currentMs / durationMs : 0;
 
+  const src = peaks.length > 0 ? peaks : new Array(48).fill(0.25);
+  const step = Math.max(1, Math.ceil(src.length / 56));
+  const bars = src.filter((_, i) => i % step === 0);
+
   return (
-    <div className="flex items-center gap-2.5 pb-2 mb-2 border-b border-foreground/10">
-      <audio ref={audioRef} src={url} preload="metadata" />
-      <button
-        onClick={toggle}
-        className="w-7 h-7 rounded-full flex items-center justify-center bg-foreground/15 hover:bg-foreground/25 text-foreground shrink-0 transition"
-        title={playing ? "Pause" : "Play"}
-      >
-        {playing ? (
-          <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden><rect x="1.5" y="1" width="2.5" height="8" rx="0.4"/><rect x="6" y="1" width="2.5" height="8" rx="0.4"/></svg>
-        ) : (
-          <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden><path d="M2 1.5 L9 5 L2 8.5 Z"/></svg>
-        )}
-      </button>
-      <div className="flex items-center flex-1 gap-[2px] h-7 cursor-pointer"
-        onClick={(e) => {
-          const r = e.currentTarget.getBoundingClientRect();
-          const f = (e.clientX - r.left) / r.width;
-          const a = audioRef.current;
-          if (a && durationMs > 0) a.currentTime = (f * durationMs) / 1000;
-        }}
-      >
-        {(peaks.length > 0 ? peaks : new Array(60).fill(0.25)).map((p, i, arr) => {
-          const filled = i / arr.length <= playPct;
-          const h = Math.max(2, p * 24);
-          return (
-            <span key={i} style={{ width: 2, height: h, background: filled ? "hsl(var(--foreground))" : "hsl(var(--foreground) / 0.25)", borderRadius: 1 }} />
-          );
-        })}
+    <div className="pb-2 mb-2 border-b border-foreground/10">
+      <div className="flex items-center gap-2.5">
+        <audio ref={audioRef} src={url} preload="metadata" />
+        <button
+          onClick={toggle}
+          className="w-7 h-7 rounded-full flex items-center justify-center bg-foreground/15 hover:bg-foreground/25 text-foreground shrink-0 transition"
+          title={playing ? "Pause" : "Play"}
+        >
+          {playing ? (
+            <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden><rect x="1.5" y="1" width="2.5" height="8" rx="0.4"/><rect x="6" y="1" width="2.5" height="8" rx="0.4"/></svg>
+          ) : (
+            <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden><path d="M2 1.5 L9 5 L2 8.5 Z"/></svg>
+          )}
+        </button>
+        <div className="flex items-center flex-1 min-w-0 gap-[2px] h-7 cursor-pointer"
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            const f = (e.clientX - r.left) / r.width;
+            const a = audioRef.current;
+            if (a && durationMs > 0) a.currentTime = (f * durationMs) / 1000;
+          }}
+        >
+          {bars.map((p, i, arr) => {
+            const filled = i / arr.length <= playPct;
+            const h = Math.max(2, p * 24);
+            return (
+              <span key={i} className="flex-1" style={{ minWidth: 1, height: h, background: filled ? "hsl(var(--foreground))" : "hsl(var(--foreground) / 0.25)", borderRadius: 1 }} />
+            );
+          })}
+        </div>
+        <span className="text-[11px] font-mono tabular text-muted-foreground shrink-0 w-10 text-right">{fmtClockMs(currentMs > 0 ? currentMs : durationMs)}</span>
+        <button onClick={onRetake} className="text-[11px] text-muted-foreground hover:text-foreground transition shrink-0" title="Re-record">Retake</button>
+        <button onClick={onDiscard} className="text-[11px] text-muted-foreground hover:text-destructive transition shrink-0" title="Discard">✕</button>
       </div>
-      <span className="text-[11px] font-mono tabular text-muted-foreground shrink-0 w-10 text-right">{fmtClockMs(currentMs > 0 ? currentMs : durationMs)}</span>
-      <button onClick={onRetake} className="text-[11px] text-muted-foreground hover:text-foreground transition shrink-0" title="Re-record">Retake</button>
-      <button onClick={onDiscard} className="text-[11px] text-muted-foreground hover:text-destructive transition shrink-0" title="Discard">✕</button>
+      {transcript && (
+        <div dir="auto" className="mt-2 text-[13px] text-foreground/90 leading-snug whitespace-pre-wrap">
+          {transcript}
+        </div>
+      )}
     </div>
   );
 }

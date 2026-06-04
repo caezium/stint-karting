@@ -240,3 +240,73 @@ export function fmtClockMs(ms: number): string {
   const r = s % 60;
   return `${m.toString().padStart(1, "0")}:${r.toString().padStart(2, "0")}`;
 }
+
+/* ----------------------- live transcription -----------------------
+ * flask's "Just Talk" — turn a voice note into written feedback. Claude's API
+ * can't take audio, so we use the browser's Web Speech API (Chrome ships it as
+ * webkitSpeechRecognition) to recognise speech *while* the note records.
+ * Heads-up: in Chrome this streams audio to Google's speech service, so it is
+ * gated behind an explicit toggle in the composer.
+ */
+
+export type TranscriberHandle = {
+  start: () => void;
+  stop: () => void;
+  /** Best transcript so far (final results + current interim). */
+  readonly text: string;
+};
+
+type SpeechRecognitionCtor = new () => {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+  onresult: ((e: { resultIndex: number; results: ArrayLike<{ 0: { transcript: string }; isFinal: boolean }> }) => void) | null;
+  onend: (() => void) | null;
+  onerror: ((e: unknown) => void) | null;
+};
+
+function speechRecognitionCtor(): SpeechRecognitionCtor | null {
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as { SpeechRecognition?: SpeechRecognitionCtor; webkitSpeechRecognition?: SpeechRecognitionCtor };
+  return w.SpeechRecognition || w.webkitSpeechRecognition || null;
+}
+
+/** True iff the browser exposes the Web Speech recognition API. */
+export function canTranscribe(): boolean {
+  return speechRecognitionCtor() !== null;
+}
+
+/** Start a recognition session that accumulates a transcript until stopped. */
+export function createTranscriber(lang = "en-US"): TranscriberHandle | null {
+  const SR = speechRecognitionCtor();
+  if (!SR) return null;
+  const rec = new SR();
+  rec.continuous = true;
+  rec.interimResults = true;
+  rec.lang = lang;
+
+  let finalText = "";
+  let interim = "";
+  let running = false;
+
+  rec.onresult = (e) => {
+    interim = "";
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const r = e.results[i]!;
+      if (r.isFinal) finalText += r[0].transcript + " ";
+      else interim += r[0].transcript;
+    }
+  };
+  // Chrome ends recognition after a pause; restart while we're still recording.
+  rec.onend = () => { if (running) { try { rec.start(); } catch { /* noop */ } } };
+  rec.onerror = () => { /* swallow — transcription is best-effort */ };
+
+  return {
+    start: () => { running = true; try { rec.start(); } catch { /* noop */ } },
+    stop: () => { running = false; try { rec.stop(); } catch { /* noop */ } },
+    get text() { return (finalText + interim).replace(/\s+/g, " ").trim(); },
+  };
+}

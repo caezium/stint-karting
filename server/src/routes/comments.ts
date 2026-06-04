@@ -223,6 +223,13 @@ commentsRouter.post(
       ? file.mimetype
       : (audioMimeFromExt(file.filename) ?? "audio/webm");
 
+    // Optional auto-transcript (flask's "Just Talk"). Stored only when sent.
+    let transcript: string | null = null;
+    if (typeof req.body?.transcript === "string") {
+      const cleaned = limitText(req.body.transcript.trim(), 5000);
+      if (cleaned) transcript = cleaned;
+    }
+
     db.prepare(
       `UPDATE comments SET
          audio_filename = ?,
@@ -230,9 +237,10 @@ commentsRouter.post(
          audio_size = ?,
          audio_duration_seconds = ?,
          audio_peaks_json = ?,
+         transcript = COALESCE(?, transcript),
          updated_at = datetime('now')
        WHERE id = ?`,
-    ).run(file.filename, mime, file.size, duration, peaksJson, cid);
+    ).run(file.filename, mime, file.size, duration, peaksJson, transcript, cid);
 
     const fresh = db.prepare("SELECT * FROM comments WHERE id = ?").get(cid) as CommentRow;
     const wire = wireComment(fresh);

@@ -173,6 +173,7 @@ export const api = {
     blob: Blob,
     durationSeconds: number,
     peaks: number[],
+    transcript?: string,
   ) => {
     const fd = new FormData();
     const ext = blob.type.includes("ogg")
@@ -187,6 +188,7 @@ export const api = {
     fd.append("audio", blob, `voice.${ext}`);
     fd.append("durationSeconds", String(durationSeconds));
     fd.append("peaks", JSON.stringify(peaks));
+    if (transcript) fd.append("transcript", transcript);
     return req<{ comment: Comment }>(`/api/clips/${clipId}/comments/${commentId}/audio`, {
       method: "POST",
       body: fd,

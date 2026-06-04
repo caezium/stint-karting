@@ -386,28 +386,28 @@ function CommentRow({
           </div>
         )}
 
-        {/* Body, with the timestamp rendered inline as an @mention (flask style) */}
-        {(comment.body || comment.t !== null) && (
-          <div dir="auto" className="text-[14px] leading-snug whitespace-pre-wrap text-foreground mt-0.5">
-            {comment.t !== null && (
-              <button
-                onClick={() => onSeek(comment.t ?? 0)}
-                className={`mr-1 align-baseline select-none cursor-pointer hover:underline ${active ? "text-foreground" : "text-text-secondary"}`}
-                title="Jump to this time"
-              >
-                @{fmtClock(comment.t)}
-              </button>
-            )}
-            {comment.body}
-          </div>
-        )}
-
-        {/* Transcript hint (when no typed body) */}
-        {comment.transcript && !comment.body && (
-          <div dir="auto" className="text-[12px] leading-snug whitespace-pre-wrap text-muted-foreground italic mt-1">
-            {comment.transcript}
-          </div>
-        )}
+        {/* Body (typed) or transcript (auto), with the timestamp inline as an
+         * @mention (flask style). For a voice note the transcript IS the
+         * written feedback, shown a touch softer than a typed comment. */}
+        {(() => {
+          const text = comment.body || comment.transcript || "";
+          const isAuto = !comment.body && !!comment.transcript;
+          if (!text && comment.t === null) return null;
+          return (
+            <div dir="auto" className={`text-[14px] leading-snug whitespace-pre-wrap mt-0.5 ${isAuto ? "text-foreground/85" : "text-foreground"}`}>
+              {comment.t !== null && (
+                <button
+                  onClick={() => onSeek(comment.t ?? 0)}
+                  className={`mr-1 align-baseline select-none cursor-pointer hover:underline ${active ? "text-foreground" : "text-text-secondary"}`}
+                  title="Jump to this time"
+                >
+                  @{fmtClock(comment.t)}
+                </button>
+              )}
+              {text}
+            </div>
+          );
+        })()}
       </div>
     </div>
   );
