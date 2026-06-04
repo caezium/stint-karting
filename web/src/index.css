@@ -61,6 +61,9 @@
   --color-text-primary:         hsl(0 0% 98%);
   --color-text-secondary:       hsl(240 5% 64.9%);
 
+  /* Neutral "element" surface flask layers its frosted glass on (≈ zinc-700). */
+  --color-element-background:   hsl(240 5% 17%);
+
   --radius-md: 0.5rem;
   --radius-lg: 0.75rem;
 
@@ -124,6 +127,51 @@ video::-webkit-media-controls { display: none !important; }
   border: 1px solid hsl(var(--border));
   border-radius: var(--radius);
   backdrop-filter: blur(8px);
+}
+
+/* The big frosted feedback card flask floats on the right of the editor:
+ * bg-element-background/15, backdrop-blur-2xl, hairline light border (brighter
+ * along the top), rounded-[24px], shadow-xl. Verbatim spec lifted from the
+ * live flask.do editor. */
+.glass-panel {
+  /* flask floats a frosted card over the video; stint's editor backdrop is flat
+   * #09090b, so we use a clearly-elevated translucent surface instead — same
+   * rounded-[24px] silhouette and hairline top-lit border, but it actually
+   * reads against the dark background. */
+  background: hsl(240 6% 13% / 0.92);
+  border: 1px solid hsl(0 0% 100% / 0.08);
+  border-top-color: hsl(0 0% 100% / 0.14);
+  border-radius: 24px;
+  backdrop-filter: blur(40px);
+  -webkit-backdrop-filter: blur(40px);
+  box-shadow: 0 20px 25px -5px hsl(0 0% 0% / 0.45), 0 8px 10px -6px hsl(0 0% 0% / 0.35);
+}
+
+/* The same frosted treatment used for floating menus (share, filter). */
+.glass-menu {
+  background: hsl(240 5% 12% / 0.7);
+  border: 0.5px solid hsl(0 0% 100% / 0.08);
+  border-top-color: hsl(0 0% 100% / 0.14);
+  border-radius: 16px;
+  backdrop-filter: blur(40px);
+  -webkit-backdrop-filter: blur(40px);
+  box-shadow: 0 20px 25px -5px hsl(0 0% 0% / 0.35), 0 8px 10px -6px hsl(0 0% 0% / 0.3);
+}
+
+/* Tiny keycap used in the record-feedback prompt ("Press ⏎"). */
+.kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 5px;
+  background: hsl(0 0% 100% / 0.08);
+  border: 1px solid hsl(0 0% 100% / 0.10);
+  font-size: 11px;
+  line-height: 1;
+  color: hsl(var(--foreground));
 }
 
 /* Pill button — light variant (the cream Share / Start trial CTA). */

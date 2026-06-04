@@ -1,19 +1,91 @@
 import { useMemo, useState } from "react";
-import type { Comment, PresenceUser } from "../lib/types";
-import { fmtTime } from "../lib/format";
+import type { Comment } from "../lib/types";
+import { fmtClock, fmtRelative } from "../lib/format";
 import { VoicePlayback } from "./VoicePlayback";
 import { api } from "../lib/api";
 import { firstGrapheme, isTextComposing } from "../lib/text";
 
-type Filter = "all" | "open" | "resolved" | "raw" | "done" | "important";
+export type Filter = "all" | "open" | "resolved" | "raw" | "done" | "important";
 
 type CommentPatch = { body?: string; resolved?: boolean; statusTag?: "done" | "important" | null };
+
+export const filterLabels: Record<Filter, string> = {
+  all: "All feedback",
+  open: "Open",
+  resolved: "Resolved",
+  raw: "Raw Recordings",
+  done: "Done",
+  important: "Important",
+};
+
+export function feedbackCounts(comments: Comment[]): Record<Filter, number> {
+  const top = comments.filter((c) => !c.parentCommentId);
+  return {
+    all: top.length,
+    open: top.filter((c) => !c.resolved).length,
+    resolved: top.filter((c) => c.resolved).length,
+    raw: top.filter((c) => c.audio !== null).length,
+    done: top.filter((c) => c.statusTag === "done").length,
+    important: top.filter((c) => c.statusTag === "important").length,
+  };
+}
+
+/**
+ * The "All feedback ▾" filter. In flask this lives in the editor top bar
+ * (top-right), not inside the comment panel — so it's a standalone control.
+ */
+export function FeedbackFilter({
+  comments,
+  filter,
+  onChange,
+}: {
+  comments: Comment[];
+  filter: Filter;
+  onChange: (f: Filter) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const counts = useMemo(() => feedbackCounts(comments), [comments]);
+
+  const pick = (f: Filter) => { onChange(f); setOpen(false); };
+
+  return (
+    <div className="relative">
+      <button
+        onClick={() => setOpen((v) => !v)}
+        className="flex items-center gap-1 text-[14px] text-muted-foreground hover:text-foreground transition"
+      >
+        <span>{filterLabels[filter]}</span>
+        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className={`transition-transform ${open ? "rotate-180" : ""}`}>
+          <path d="M3 4.5 L6 7.5 L9 4.5" />
+        </svg>
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
+          <div className="absolute top-8 right-0 z-40 glass-menu w-60 py-1.5 anim-fade">
+            <FilterRow icon="o" label="All feedback" count={counts.all} active={filter === "all"} onClick={() => pick("all")} />
+            <FilterRow icon="open" label="Open" count={counts.open} active={filter === "open"} onClick={() => pick("open")} />
+            <FilterRow icon="check" label="Resolved" count={counts.resolved} active={filter === "resolved"} onClick={() => pick("resolved")} />
+            <FilterRow icon="wave" label="Raw Recordings" count={counts.raw} active={filter === "raw"} onClick={() => pick("raw")} />
+            {(counts.done > 0 || counts.important > 0) && <div className="my-1 mx-2 h-px bg-foreground/10" />}
+            {counts.done > 0 && (
+              <FilterRow icon="done" label="Done" count={counts.done} active={filter === "done"} onClick={() => pick("done")} />
+            )}
+            {counts.important > 0 && (
+              <FilterRow icon="important" label="Important" count={counts.important} active={filter === "important"} onClick={() => pick("important")} />
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
 
 export function CommentList({
   comments,
   myName,
   currentTime,
-  presence,
+  filter,
   onSeek,
   onReply,
   onUpdate,
@@ -22,15 +94,12 @@ export function CommentList({
   comments: Comment[];
   myName: string;
   currentTime: number;
-  presence: PresenceUser[];
+  filter: Filter;
   onSeek: (t: number) => void;
   onReply: (parentId: string, body: string) => Promise<void>;
   onUpdate: (id: string, patch: CommentPatch) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
 }) {
-  const [filter, setFilter] = useState<Filter>("all");
-  const [filterOpen, setFilterOpen] = useState(false);
-
   const topLevel = useMemo(
     () =>
       comments
@@ -75,81 +144,29 @@ export function CommentList({
     return best?.id ?? null;
   }, [topLevel, currentTime]);
 
-  const counts = {
-    all: topLevel.length,
-    open: topLevel.filter((c) => !c.resolved).length,
-    resolved: topLevel.filter((c) => c.resolved).length,
-    raw: topLevel.filter((c) => c.audio !== null).length,
-    done: topLevel.filter((c) => c.statusTag === "done").length,
-    important: topLevel.filter((c) => c.statusTag === "important").length,
-  };
-
-  const filterLabels: Record<Filter, string> = {
-    all: "All feedback",
-    open: "Open",
-    resolved: "Resolved",
-    raw: "Raw Recordings",
-    done: "Done",
-    important: "Important",
-  };
-  const filterLabel = filterLabels[filter];
-
   return (
-    <div className="flex flex-col min-h-0 h-full">
-      {/* Header — "All feedback ▾" dropdown + presence dots */}
-      <div className="px-3 py-2 flex items-center justify-between relative">
-        <button
-          onClick={() => setFilterOpen((v) => !v)}
-          className="text-[14px] text-muted-foreground hover:text-foreground transition flex items-center gap-1"
-        >
-          <span>{filterLabel}</span>
-          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className={`transition-transform ${filterOpen ? "rotate-180" : ""}`}>
-            <path d="M3 4.5 L6 7.5 L9 4.5"/>
-          </svg>
-        </button>
-        <PresenceDots users={presence} />
-
-        {filterOpen && (
-          <div className="absolute top-9 left-2 z-20 surface w-60 py-1 anim-fade">
-            <FilterRow icon="o" label="All feedback" count={counts.all} active={filter === "all"} onClick={() => { setFilter("all"); setFilterOpen(false); }} />
-            <FilterRow icon="open" label="Open" count={counts.open} active={filter === "open"} onClick={() => { setFilter("open"); setFilterOpen(false); }} />
-            <FilterRow icon="check" label="Resolved" count={counts.resolved} active={filter === "resolved"} onClick={() => { setFilter("resolved"); setFilterOpen(false); }} />
-            <FilterRow icon="wave" label="Raw Recordings" count={counts.raw} active={filter === "raw"} onClick={() => { setFilter("raw"); setFilterOpen(false); }} />
-            {(counts.done > 0 || counts.important > 0) && <div className="my-1 mx-2 h-px bg-border" />}
-            {counts.done > 0 && (
-              <FilterRow icon="done" label="Done" count={counts.done} active={filter === "done"} onClick={() => { setFilter("done"); setFilterOpen(false); }} />
-            )}
-            {counts.important > 0 && (
-              <FilterRow icon="important" label="Important" count={counts.important} active={filter === "important"} onClick={() => { setFilter("important"); setFilterOpen(false); }} />
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* List */}
-      <div className="flex-1 overflow-y-auto px-3 pb-2">
-        {filtered.length === 0 ? (
-          <div className="text-center text-muted-foreground text-sm py-16">
-            {filter === "open" ? "No open feedback." : filter === "resolved" ? "Nothing resolved yet." : "No feedback yet."}
-          </div>
-        ) : (
-          <ul className="space-y-4">
-            {filtered.map((c) => (
-              <CommentItem
-                key={c.id}
-                comment={c}
-                replies={repliesByParent.get(c.id) ?? []}
-                active={c.id === activeId}
-                myName={myName}
-                onSeek={onSeek}
-                onReply={(body) => onReply(c.id, body)}
-                onUpdate={onUpdate}
-                onDelete={onDelete}
-              />
-            ))}
-          </ul>
-        )}
-      </div>
+    <div className="flex-1 overflow-y-auto px-4 pt-3 pb-2 min-h-0">
+      {filtered.length === 0 ? (
+        <div className="text-center text-muted-foreground text-sm py-16">
+          {filter === "open" ? "No open feedback." : filter === "resolved" ? "Nothing resolved yet." : "No feedback yet."}
+        </div>
+      ) : (
+        <ul className="space-y-5">
+          {filtered.map((c) => (
+            <CommentThread
+              key={c.id}
+              comment={c}
+              replies={repliesByParent.get(c.id) ?? []}
+              active={c.id === activeId}
+              myName={myName}
+              onSeek={onSeek}
+              onReply={(body) => onReply(c.id, body)}
+              onUpdate={onUpdate}
+              onDelete={onDelete}
+            />
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -158,7 +175,7 @@ function FilterRow({ icon, label, count, active, onClick }: { icon: "o" | "open"
   return (
     <button
       onClick={onClick}
-      className="w-full px-3 py-1.5 flex items-center gap-2 text-sm text-foreground hover:bg-accent transition"
+      className="w-full px-3 py-1.5 flex items-center gap-2 text-sm text-foreground hover:bg-foreground/8 transition"
     >
       <span className="w-4 h-4 flex items-center justify-center text-muted-foreground">
         {icon === "o" && <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="7" cy="7" r="5"/></svg>}
@@ -188,31 +205,11 @@ function FilterRow({ icon, label, count, active, onClick }: { icon: "o" | "open"
   );
 }
 
-function PresenceDots({ users }: { users: PresenceUser[] }) {
-  if (users.length === 0) return null;
-  return (
-    <div className="flex -space-x-1.5">
-      {users.slice(0, 4).map((u, i) => {
-        const initial = firstGrapheme(u.name);
-        const owner = u.role === "owner";
-        return (
-          <span
-            key={u.id}
-            title={u.name}
-            className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-medium ring-2 ring-background ${
-              owner ? "bg-foreground/15 text-foreground" : "bg-foreground/8 text-muted-foreground"
-            }`}
-            style={{ zIndex: 4 - i }}
-          >
-            {initial}
-          </span>
-        );
-      })}
-    </div>
-  );
-}
-
-function CommentItem({
+/**
+ * One thread: parent comment with its replies rendered flat underneath,
+ * connected by a single vertical line through the avatar column (flask style).
+ */
+function CommentThread({
   comment,
   replies,
   active,
@@ -242,6 +239,91 @@ function CommentItem({
     setReplyOpen(false);
   };
 
+  return (
+    <li className={`relative ${comment.resolved ? "opacity-50" : ""}`}>
+      {/* Vertical connector that runs from the parent avatar down through the replies. */}
+      {replies.length > 0 && (
+        <span className="absolute left-[13.5px] top-7 bottom-3 w-px bg-foreground/12" aria-hidden />
+      )}
+
+      <CommentRow
+        comment={comment}
+        active={active}
+        myName={myName}
+        onSeek={onSeek}
+        onUpdate={onUpdate}
+        onDelete={onDelete}
+      />
+
+      {replies.length > 0 && (
+        <div className="mt-3 space-y-3">
+          {replies.map((r) => (
+            <CommentRow
+              key={r.id}
+              comment={r}
+              isReply
+              active={false}
+              myName={myName}
+              onSeek={onSeek}
+              onUpdate={onUpdate}
+              onDelete={onDelete}
+            />
+          ))}
+        </div>
+      )}
+
+      {/* Reply affordance — hidden until hover */}
+      <div className="pl-[38px]">
+        {!replyOpen ? (
+          <button
+            onClick={() => setReplyOpen(true)}
+            className="mt-1.5 text-[12px] text-muted-foreground hover:text-foreground transition"
+          >
+            Reply
+          </button>
+        ) : (
+          <div className="mt-2 flex items-center gap-2">
+            <textarea
+              autoFocus
+              value={replyText}
+              onChange={(e) => setReplyText(e.target.value)}
+              onKeyDown={(e) => {
+                if (isTextComposing(e)) return;
+                if (e.key === "Escape") { setReplyOpen(false); setReplyText(""); }
+                if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); submitReply(); }
+              }}
+              rows={1}
+              placeholder="Reply…"
+              dir="auto"
+              className="bare-input text-[14px] flex-1 resize-none py-1 px-2 rounded-md bg-foreground/5"
+            />
+            <button onClick={submitReply} disabled={!replyText.trim()} className="pill-light !py-1 !px-3">Send</button>
+          </div>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function CommentRow({
+  comment,
+  isReply = false,
+  active,
+  myName,
+  onSeek,
+  onUpdate,
+  onDelete,
+}: {
+  comment: Comment;
+  isReply?: boolean;
+  active: boolean;
+  myName: string;
+  onSeek: (t: number) => void;
+  onUpdate: (id: string, patch: CommentPatch) => Promise<void>;
+  onDelete: (id: string) => Promise<void>;
+}) {
+  const isMine = comment.authorName === myName;
+
   const cycleStatus = () => {
     const order: Array<"done" | "important" | null> = [null, "important", "done"];
     const idx = order.indexOf(comment.statusTag);
@@ -249,170 +331,92 @@ function CommentItem({
     void onUpdate(comment.id, { statusTag: next });
   };
 
-  const initial = firstGrapheme(comment.authorName);
-  const isMine = comment.authorName === myName;
-
   return (
-    <li className={`group transition ${comment.resolved ? "opacity-50" : ""}`}>
-      <div className="flex items-start gap-2.5">
-        <Avatar initial={initial} owner={comment.authorRole === "owner"} />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 h-6">
-            {comment.t !== null && (
-              <button
-                onClick={() => onSeek(comment.t ?? 0)}
-                className={`font-mono text-[12px] tabular ${active ? "text-foreground" : "text-muted-foreground hover:text-foreground"} transition`}
-                title="Jump to this time"
-              >
-                {fmtTime(comment.t)}
-              </button>
-            )}
-            {comment.statusTag && (
-              <span className={`chip ${comment.statusTag === "done" ? "chip-done" : "chip-important"}`}>
-                {comment.statusTag === "done" ? "Done" : "Important"}
-              </span>
-            )}
-            {/* Hover actions, right-aligned */}
-            <div className="ml-auto flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
+    <div className="group/row relative flex items-start gap-2.5">
+      <Avatar initial={firstGrapheme(comment.authorName)} owner={comment.authorRole === "owner"} />
+      <div className="min-w-0 flex-1">
+        {/* Header: author + relative time + status + hover actions */}
+        <div className="flex items-center gap-2 min-h-[20px]">
+          <span dir="auto" className="text-[13px] font-medium text-foreground truncate">{comment.authorName}</span>
+          <span className="text-[11px] text-muted-foreground shrink-0">{fmtRelative(comment.createdAt)}</span>
+          {comment.statusTag && (
+            <span className={`chip ${comment.statusTag === "done" ? "chip-done" : "chip-important"}`}>
+              {comment.statusTag === "done" ? "Done" : "Important"}
+            </span>
+          )}
+          <div className="ml-auto flex items-center gap-1 opacity-0 group-hover/row:opacity-100 transition">
+            {!isReply && (
               <button
                 onClick={cycleStatus}
                 className="text-[11px] px-2 py-0.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-foreground/8 transition"
-                title={
-                  comment.statusTag === null
-                    ? "Mark Important"
-                    : comment.statusTag === "important"
-                      ? "Mark Done"
-                      : "Clear status"
-                }
+                title={comment.statusTag === null ? "Mark Important" : comment.statusTag === "important" ? "Mark Done" : "Clear status"}
               >
                 {comment.statusTag === null ? "Flag" : comment.statusTag === "important" ? "→ Done" : "Clear"}
               </button>
+            )}
+            {!isReply && (
               <button
                 onClick={() => onUpdate(comment.id, { resolved: !comment.resolved })}
                 className={`text-[11px] px-2 py-0.5 rounded-full transition ${
-                  comment.resolved
-                    ? "chip chip-done"
-                    : "text-muted-foreground hover:text-foreground hover:bg-foreground/8"
+                  comment.resolved ? "chip chip-done" : "text-muted-foreground hover:text-foreground hover:bg-foreground/8"
                 }`}
                 title={comment.resolved ? "Reopen" : "Mark resolved"}
               >
                 {comment.resolved ? "Resolved ✓" : "Resolve"}
               </button>
-              {isMine && (
-                <button
-                  onClick={async () => { if (confirm("Delete this comment?")) await onDelete(comment.id); }}
-                  className="w-6 h-6 flex items-center justify-center text-muted-foreground hover:text-destructive rounded-full hover:bg-foreground/8 transition"
-                  title="Delete"
-                >✕</button>
-              )}
-            </div>
+            )}
+            {isMine && (
+              <button
+                onClick={async () => { if (confirm("Delete this comment?")) await onDelete(comment.id); }}
+                className="w-6 h-6 flex items-center justify-center text-muted-foreground hover:text-destructive rounded-full hover:bg-foreground/8 transition"
+                title="Delete"
+              >✕</button>
+            )}
           </div>
-          {/* Voice playback (if any) — flask shows the waveform inline at the top of the body */}
-          {comment.audio && (
-            <div className="mt-1.5">
-              <VoicePlayback
-                src={api.commentAudioUrl(comment.clipId, comment.id)}
-                initialPeaks={comment.audio.peaks}
-                initialDuration={comment.audio.duration}
-              />
-            </div>
-          )}
-          {comment.body && (
-            <div dir="auto" className="text-[14px] leading-snug whitespace-pre-wrap text-foreground mt-1">{comment.body}</div>
-          )}
-          {/* Transcript hint (when available) */}
-          {comment.transcript && !comment.body && (
-            <div dir="auto" className="text-[12px] leading-snug whitespace-pre-wrap text-muted-foreground italic mt-1">
-              {comment.transcript}
-            </div>
-          )}
-
-          {/* Replies — indented with a curved branch line */}
-          {replies.length > 0 && (
-            <ul className="mt-2 space-y-2">
-              {replies.map((r) => (
-                <ReplyItem
-                  key={r.id}
-                  reply={r}
-                  isMine={r.authorName === myName}
-                  onDelete={() => onDelete(r.id)}
-                />
-              ))}
-            </ul>
-          )}
-
-          {/* Reply affordance — hidden until hover, like flask */}
-          {!replyOpen ? (
-            <button
-              onClick={() => setReplyOpen(true)}
-              className="mt-1.5 text-[12px] text-muted-foreground hover:text-foreground transition opacity-0 group-hover:opacity-100"
-            >
-              Reply
-            </button>
-          ) : (
-            <div className="mt-2 flex items-center gap-2">
-              <textarea
-                autoFocus
-                value={replyText}
-                onChange={(e) => setReplyText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (isTextComposing(e)) return;
-                  if (e.key === "Escape") { setReplyOpen(false); setReplyText(""); }
-                  if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); submitReply(); }
-                }}
-                rows={1}
-                placeholder="Reply…"
-                dir="auto"
-                className="bare-input text-[14px] flex-1 resize-none py-1 px-2 rounded-md bg-foreground/5"
-              />
-              <button onClick={submitReply} disabled={!replyText.trim()} className="pill-light !py-1 !px-3">Send</button>
-            </div>
-          )}
         </div>
-      </div>
-    </li>
-  );
-}
 
-function ReplyItem({ reply, isMine, onDelete }: { reply: Comment; isMine: boolean; onDelete: () => void }) {
-  const initial = firstGrapheme(reply.authorName);
-  return (
-    <li className="relative pl-6 group/r">
-      {/* Curved branch — flask uses an L-shape SVG from the parent avatar */}
-      <svg
-        aria-hidden
-        width="20"
-        height="22"
-        viewBox="0 0 20 22"
-        className="absolute left-0 top-2 text-muted-foreground/40"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.25"
-      >
-        <path d="M2 0 V 14 a 6 6 0 0 0 6 6 H 20" strokeLinecap="round" />
-      </svg>
-      <div className="flex items-start gap-2">
-        <Avatar initial={initial} owner={reply.authorRole === "owner"} small />
-        <div className="min-w-0 flex-1">
-          <div dir="auto" className="text-[14px] leading-snug whitespace-pre-wrap text-foreground">{reply.body}</div>
-        </div>
-        {isMine && (
-          <button
-            onClick={async () => { if (confirm("Delete reply?")) await onDelete(); }}
-            className="opacity-0 group-hover/r:opacity-100 w-5 h-5 flex items-center justify-center text-muted-foreground hover:text-destructive rounded-full hover:bg-foreground/8 transition text-xs"
-            title="Delete"
-          >✕</button>
+        {/* Voice playback (if any) */}
+        {comment.audio && (
+          <div className="mt-1.5">
+            <VoicePlayback
+              src={api.commentAudioUrl(comment.clipId, comment.id)}
+              initialPeaks={comment.audio.peaks}
+              initialDuration={comment.audio.duration}
+            />
+          </div>
+        )}
+
+        {/* Body, with the timestamp rendered inline as an @mention (flask style) */}
+        {(comment.body || comment.t !== null) && (
+          <div dir="auto" className="text-[14px] leading-snug whitespace-pre-wrap text-foreground mt-0.5">
+            {comment.t !== null && (
+              <button
+                onClick={() => onSeek(comment.t ?? 0)}
+                className={`mr-1 align-baseline select-none cursor-pointer hover:underline ${active ? "text-foreground" : "text-text-secondary"}`}
+                title="Jump to this time"
+              >
+                @{fmtClock(comment.t)}
+              </button>
+            )}
+            {comment.body}
+          </div>
+        )}
+
+        {/* Transcript hint (when no typed body) */}
+        {comment.transcript && !comment.body && (
+          <div dir="auto" className="text-[12px] leading-snug whitespace-pre-wrap text-muted-foreground italic mt-1">
+            {comment.transcript}
+          </div>
         )}
       </div>
-    </li>
+    </div>
   );
 }
 
-function Avatar({ initial, owner, small }: { initial: string; owner: boolean; small?: boolean }) {
-  const size = small ? "w-5 h-5 text-[9px]" : "w-6 h-6 text-[10px]";
+function Avatar({ initial, owner }: { initial: string; owner: boolean }) {
   const cls = owner ? "bg-foreground/15 text-foreground" : "bg-foreground/8 text-muted-foreground";
   return (
-    <span className={`${size} ${cls} rounded-full flex items-center justify-center font-medium shrink-0`}>
+    <span className={`w-7 h-7 ${cls} rounded-full flex items-center justify-center text-[11px] font-medium shrink-0 ring-4 ring-transparent`}>
       {initial}
     </span>
   );

@@ -3,11 +3,11 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../lib/api";
 import type { Clip, Project, Role, Comment, PresenceUser } from "../lib/types";
 import { Player, type PlayerHandle } from "../components/Player";
-import { CommentList } from "../components/CommentList";
+import { CommentList, FeedbackFilter, type Filter } from "../components/CommentList";
 import { CommentComposer } from "../components/Composer";
 import { GuestJoin } from "../components/GuestJoin";
-import { ShareDialog } from "../components/ShareDialog";
-import { WorkflowPill } from "../components/WorkflowPill";
+import { ShareMenu } from "../components/ShareMenu";
+import { PresenceBar } from "../components/PresenceBar";
 import { Breadcrumb } from "../components/Shell";
 import { DataPanel } from "../components/DataPanel";
 import { connectWs } from "../lib/ws";
@@ -27,8 +27,8 @@ export function ClipPage() {
   const [videoDuration, setVideoDuration] = useState(0);
   const [composerOpen, setComposerOpen] = useState(false);
   const [composerT, setComposerT] = useState<number | null>(null);
-  const [showShare, setShowShare] = useState(false);
   const [showExport, setShowExport] = useState(false);
+  const [filter, setFilter] = useState<Filter>("all");
   const [error, setError] = useState<string | null>(null);
 
   const playerRef = useRef<PlayerHandle>(null);
@@ -92,6 +92,17 @@ export function ClipPage() {
 
   const onSeek = useCallback((t: number) => playerRef.current?.seek(t), []);
 
+  // Remember opened clips for the dashboard's "Last Opened" rail.
+  useEffect(() => {
+    if (!clip || !project) return;
+    try {
+      const key = `recent:${project.id}`;
+      const prev = JSON.parse(localStorage.getItem(key) || "[]") as string[];
+      const next = [clip.id, ...prev.filter((x) => x !== clip.id)].slice(0, 6);
+      localStorage.setItem(key, JSON.stringify(next));
+    } catch { /* noop */ }
+  }, [clip?.id, project?.id]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
@@ -101,6 +112,8 @@ export function ClipPage() {
         return;
       }
       if (e.key === " ") { e.preventDefault(); playerRef.current?.toggle(); }
+      else if (e.key === "ArrowLeft") { e.preventDefault(); playerRef.current?.seek(Math.max(0, currentTime - 5)); }
+      else if (e.key === "ArrowRight") { e.preventDefault(); playerRef.current?.seek(currentTime + 5); }
       else if (e.key === "n" || e.key === "N") {
         e.preventDefault();
         setComposerT(currentTime);
@@ -154,14 +167,6 @@ export function ClipPage() {
     await api.deleteComment(id, commentId);
   };
 
-  const cycleStatus = async () => {
-    if (!clip || role !== "owner") return;
-    const order: Clip["workflowStatus"][] = ["review", "rework", "done"];
-    const next = order[(order.indexOf(clip.workflowStatus) + 1) % order.length]!;
-    setClip({ ...clip, workflowStatus: next });
-    try { await api.updateClip(id, { workflowStatus: next }); } catch { /* WS reconciles */ }
-  };
-
   if (error && !clip) {
     return (
       <div className="min-h-screen bg-background text-foreground flex items-center justify-center px-6">
@@ -199,17 +204,35 @@ export function ClipPage() {
             { kind: "lozenge", label: "v1" },
           ]}
         />
-        <div className="flex items-center gap-2">
-          <WorkflowPill status={clip.workflowStatus} onChange={role === "owner" ? cycleStatus : undefined} />
-          <button onClick={() => setShowExport(true)} className="pill-ghost">Export</button>
-          {role === "owner" && (
-            <button onClick={() => setShowShare(true)} className="pill-light">Share</button>
+        <div className="flex items-center gap-3">
+          <PresenceBar users={presence} />
+          <FeedbackFilter comments={comments} filter={filter} onChange={setFilter} />
+          {role === "owner" ? (
+            <ShareMenu
+              shareUrl={shareUrl}
+              videoUrl={videoUrl}
+              downloadName={`${clip.name}.mp4`}
+              projectName={project.name}
+              onMore={() => setShowExport(true)}
+            />
+          ) : (
+            <button onClick={() => setShowExport(true)} className="pill-ghost">Export</button>
           )}
+          <button
+            onClick={() => setShowExport(true)}
+            className="icon-btn"
+            title="Export markers"
+            aria-label="Export markers"
+          >
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M6.5 9.5 9.5 6.5M7 4.5 8 3.5a2.5 2.5 0 0 1 3.5 3.5l-1 1M9 11.5 8 12.5a2.5 2.5 0 0 1-3.5-3.5l1-1" />
+            </svg>
+          </button>
         </div>
       </header>
 
       {/* Main: player + data on left, feedback panel on right */}
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-[1fr_432px] min-h-0 px-3 pb-3 gap-3">
+      <div className="flex-1 grid grid-cols-1 lg:grid-cols-[1fr_432px] min-h-0 px-3 pb-3 pt-1 gap-3">
         {/* Left column: stacked player (rounded) + data panel beneath */}
         <div className="flex flex-col min-h-0 min-w-0 gap-2">
         <div className="relative flex-1 min-h-0 rounded-xl overflow-hidden bg-black">
@@ -240,38 +263,39 @@ export function ClipPage() {
         </div>
         </div>
 
-        {/* Feedback panel */}
+        {/* Feedback panel — flask's floating frosted card */}
         <aside className="flex flex-col min-h-0 anim-entrance-right">
-          <CommentList
-            comments={comments}
-            myName={myName}
-            currentTime={currentTime}
-            presence={presence}
-            onSeek={onSeek}
-            onReply={(parentId, body) => postComment(body, null, parentId)}
-            onUpdate={updateComment}
-            onDelete={deleteComment}
-          />
-          {/* Bottom composer — always visible, flask's "Type Feedback.." pill */}
-          <div className="mt-2">
-            <CommentComposer
-              t={composerOpen ? composerT : null}
+          <div className="glass-panel flex flex-col min-h-0 flex-1 overflow-hidden">
+            <CommentList
+              comments={comments}
               myName={myName}
-              alwaysOn
-              onSubmit={async (body) => {
-                await postComment(body, composerOpen ? composerT : null);
-                setComposerOpen(false);
-              }}
-              onVoiceSubmit={async (body, voice) => {
-                await postVoiceComment(body, composerOpen ? composerT : null, voice);
-                setComposerOpen(false);
-              }}
+              currentTime={currentTime}
+              filter={filter}
+              onSeek={onSeek}
+              onReply={(parentId, body) => postComment(body, null, parentId)}
+              onUpdate={updateComment}
+              onDelete={deleteComment}
             />
+            {/* Composer footer — flask's record-first prompt */}
+            <div className="shrink-0 p-3 pt-2.5 border-t border-foreground/8">
+              <CommentComposer
+                t={composerOpen && composerT !== null ? composerT : currentTime}
+                myName={myName}
+                alwaysOn
+                onSubmit={async (body, atT) => {
+                  await postComment(body, atT);
+                  setComposerOpen(false);
+                }}
+                onVoiceSubmit={async (body, atT, voice) => {
+                  await postVoiceComment(body, atT, voice);
+                  setComposerOpen(false);
+                }}
+              />
+            </div>
           </div>
         </aside>
       </div>
 
-      {showShare && shareUrl && <ShareDialog shareUrl={shareUrl} onClose={() => setShowShare(false)} />}
       {showExport && <ExportDialog clipId={clip.id} onClose={() => setShowExport(false)} />}
       {error && clip && (
         <div className="fixed bottom-4 right-4 z-50 surface px-3 py-2 text-sm text-destructive flex items-center gap-3 anim-fade">

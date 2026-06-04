@@ -26,15 +26,18 @@ export type PlayerProps = {
  * add-comment all live in the overlay.
  */
 export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
-  { src, comments = [], onTimeUpdate, onLoadedMetadata, onPlayStateChange, onError, onAddComment },
+  { src, comments = [], onTimeUpdate, onLoadedMetadata, onPlayStateChange, onError },
   ref,
 ) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const wrapperRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const [t, setT] = useState(0);
   const [d, setD] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [rate, setRate] = useState(1);
+  const [muted, setMuted] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
   const [hoverPct, setHoverPct] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
 
@@ -109,12 +112,39 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
     setRate(next);
   };
 
+  const skip = (delta: number) => {
+    const v = videoRef.current;
+    if (!v || !d) return;
+    v.currentTime = Math.max(0, Math.min(d, v.currentTime + delta));
+  };
+
+  const toggleMute = () => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.muted = !v.muted;
+    setMuted(v.muted);
+  };
+
+  const toggleFullscreen = () => {
+    const el = wrapperRef.current;
+    if (!el) return;
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    else void el.requestFullscreen().catch(() => undefined);
+  };
+
+  useEffect(() => {
+    const onFs = () => setFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", onFs);
+    return () => document.removeEventListener("fullscreenchange", onFs);
+  }, []);
+
   // Overlay is visible when: paused, hovering the player, or dragging the scrubber.
   const [hoveringPlayer, setHoveringPlayer] = useState(false);
   const overlayVisible = !playing || hoveringPlayer || dragging || hoverPct !== null;
 
   return (
     <div
+      ref={wrapperRef}
       className="relative h-full w-full bg-black overflow-hidden group"
       onMouseEnter={() => setHoveringPlayer(true)}
       onMouseLeave={() => setHoveringPlayer(false)}
@@ -233,15 +263,22 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
                   <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor"><path d="M3 2 L12 7 L3 12 Z"/></svg>
                 )}
               </button>
-              <button
-                className="flex items-center px-2.5 h-8 rounded-full hover:bg-white/10 transition-colors text-muted-foreground"
-                title="Time"
-              >
-                <span className="font-mono text-[13px] tabular select-none whitespace-nowrap flex items-center">
-                  <span className="text-foreground flex items-center">{fmtTime(t)}</span>
-                  <span className="text-muted-foreground mx-2">/</span>
-                  <span className="text-muted-foreground flex items-center">{fmtTime(d)}</span>
-                </span>
+              <span className="font-mono text-[13px] tabular select-none whitespace-nowrap flex items-center px-1.5">
+                <span className="text-foreground">{fmtTime(t)}</span>
+                <span className="text-muted-foreground mx-1.5">/</span>
+                <span className="text-muted-foreground">{fmtTime(d)}</span>
+              </span>
+              <button onClick={() => skip(-5)} className="icon-btn" title="Back 5s (←)" aria-label="Back 5 seconds">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M8 3.5A4.5 4.5 0 1 1 3.6 9" /><path d="M8 1.8 5.6 3.5 8 5.2" />
+                  <text x="8" y="10.6" textAnchor="middle" fontSize="5.5" fill="currentColor" stroke="none" fontFamily="ui-sans-serif, system-ui">5</text>
+                </svg>
+              </button>
+              <button onClick={() => skip(5)} className="icon-btn" title="Forward 5s (→)" aria-label="Forward 5 seconds">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M8 3.5A4.5 4.5 0 1 0 12.4 9" /><path d="M8 1.8 10.4 3.5 8 5.2" />
+                  <text x="8" y="10.6" textAnchor="middle" fontSize="5.5" fill="currentColor" stroke="none" fontFamily="ui-sans-serif, system-ui">5</text>
+                </svg>
               </button>
             </div>
             <div className="flex items-center gap-1">
@@ -252,18 +289,28 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
               >
                 <span>{rate}×</span>
               </button>
-              {onAddComment && (
-                <button
-                  onClick={() => onAddComment(t)}
-                  className="icon-btn"
-                  title="New comment (N)"
-                  aria-label="Add comment"
-                >
-                  <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-                    <path d="M2 4 a2 2 0 0 1 2-2 h6 a2 2 0 0 1 2 2 v4 a2 2 0 0 1 -2 2 h-3 l-3 2 v-2 h0 a2 2 0 0 1 -2 -2 z"/>
+              <button onClick={toggleMute} className="icon-btn" title={muted ? "Unmute" : "Mute"} aria-label={muted ? "Unmute" : "Mute"}>
+                {muted ? (
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M2.5 6v4h2l3 2.5v-9L4.5 6h-2z"/><path d="M11 6.5l3 3M14 6.5l-3 3"/>
                   </svg>
-                </button>
-              )}
+                ) : (
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M2.5 6v4h2l3 2.5v-9L4.5 6h-2z"/><path d="M10.5 5.5a3.5 3.5 0 0 1 0 5M12.5 3.5a6 6 0 0 1 0 9"/>
+                  </svg>
+                )}
+              </button>
+              <button onClick={toggleFullscreen} className="icon-btn" title="Fullscreen" aria-label="Fullscreen">
+                {fullscreen ? (
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M6 2v2.5A1.5 1.5 0 0 1 4.5 6H2M14 6h-2.5A1.5 1.5 0 0 1 10 4.5V2M10 14v-2.5a1.5 1.5 0 0 1 1.5-1.5H14M2 10h2.5A1.5 1.5 0 0 1 6 11.5V14"/>
+                  </svg>
+                ) : (
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M2 5.5V3a1 1 0 0 1 1-1h2.5M14 5.5V3a1 1 0 0 0-1-1h-2.5M2 10.5V13a1 1 0 0 0 1 1h2.5M14 10.5V13a1 1 0 0 1-1 1h-2.5"/>
+                  </svg>
+                )}
+              </button>
             </div>
           </div>
         </div>
