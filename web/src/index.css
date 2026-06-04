@@ -289,3 +289,40 @@ video::-webkit-media-controls { display: none !important; }
 .bluey-white-gradient {
   background: linear-gradient(90deg, hsl(220 80% 75%) 0%, hsl(220 30% 92%) 50%, hsl(0 0% 100%) 100%);
 }
+
+/* Volume slider in the player controls. The filled portion is driven by the
+ * --vol custom property (set inline from the current volume). */
+.vol-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    hsl(var(--foreground)) 0%,
+    hsl(var(--foreground)) var(--vol, 100%),
+    hsl(0 0% 100% / 0.22) var(--vol, 100%),
+    hsl(0 0% 100% / 0.22) 100%
+  );
+  outline: none;
+  cursor: pointer;
+}
+.vol-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  background: hsl(var(--foreground));
+  border: none;
+  cursor: pointer;
+  box-shadow: 0 0 0 1px hsl(0 0% 0% / 0.3);
+}
+.vol-slider::-moz-range-thumb {
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  background: hsl(var(--foreground));
+  border: none;
+  cursor: pointer;
+}

@@ -2,14 +2,29 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { decodePeaks, fmtClockMs } from "../lib/audio";
 
 /**
- * Inline voice-note playback widget shown inside a CommentItem when the
- * comment has audio. Renders:
- *   ▶ [▁▂▆█▆▂▁ waveform bars] 0:14
+ * Inline voice-note playback widget shown inside a comment when it has audio.
+ *   ▶ [▁▂▆█▆▂▁ waveform] 0:14  1×
  *
- * Visual model: vertical bar chart, height proportional to per-bucket peak,
- * filled bars under the playhead get the foreground color, future bars are
- * muted. Clicking on a bar seeks to that fraction of the audio.
+ * The waveform fills the available width (bars flex to fit), so it never
+ * overflows the feedback card. The speed control cycles 1×/1.5×/2× like flask.
  */
+
+/** Bucket a peaks array down to `n` bars (max per bucket) so it fits the row. */
+function downsample(peaks: number[], n: number): number[] {
+  if (peaks.length <= n) return peaks;
+  const out = new Array(n).fill(0);
+  for (let i = 0; i < n; i++) {
+    const lo = Math.floor((i / n) * peaks.length);
+    const hi = Math.max(lo + 1, Math.floor(((i + 1) / n) * peaks.length));
+    let m = 0;
+    for (let j = lo; j < hi && j < peaks.length; j++) m = Math.max(m, peaks[j]!);
+    out[i] = m;
+  }
+  return out;
+}
+
+const SPEEDS = [1, 1.5, 2];
+
 export function VoicePlayback({
   src,
   initialPeaks,
@@ -26,13 +41,10 @@ export function VoicePlayback({
   const [playing, setPlaying] = useState(false);
   const [currentMs, setCurrentMs] = useState(0);
   const [durationMs, setDurationMs] = useState((initialDuration ?? 0) * 1000);
+  const [rate, setRate] = useState(1);
   const [peaks, setPeaks] = useState<number[]>(initialPeaks && initialPeaks.length > 0 ? initialPeaks : []);
 
-  // If we didn't get peaks from the server, decode lazily in the background.
-  // This only runs when the user first hovers/plays — keeps the list fast.
-  const [needsDecode, setNeedsDecode] = useState(
-    !(initialPeaks && initialPeaks.length > 0),
-  );
+  const [needsDecode, setNeedsDecode] = useState(!(initialPeaks && initialPeaks.length > 0));
 
   useEffect(() => {
     if (!needsDecode) return;
@@ -48,15 +60,10 @@ export function VoicePlayback({
     return () => { cancel = true; };
   }, [needsDecode, src, durationMs]);
 
-  // Pull duration from <audio> as soon as metadata is available
   useEffect(() => {
     const a = audioRef.current;
     if (!a) return;
-    const onLoaded = () => {
-      if (Number.isFinite(a.duration) && a.duration > 0) {
-        setDurationMs(a.duration * 1000);
-      }
-    };
+    const onLoaded = () => { if (Number.isFinite(a.duration) && a.duration > 0) setDurationMs(a.duration * 1000); };
     const onTime = () => setCurrentMs(a.currentTime * 1000);
     const onPlay = () => setPlaying(true);
     const onPause = () => setPlaying(false);
@@ -82,6 +89,12 @@ export function VoicePlayback({
     else a.pause();
   };
 
+  const cycleRate = () => {
+    const next = SPEEDS[(SPEEDS.indexOf(rate) + 1) % SPEEDS.length]!;
+    setRate(next);
+    if (audioRef.current) audioRef.current.playbackRate = next;
+  };
+
   const seekTo = (frac: number) => {
     const a = audioRef.current;
     if (!a || !durationMs) return;
@@ -89,20 +102,13 @@ export function VoicePlayback({
     if (!playing) void a.play().catch(() => undefined);
   };
 
-  // Substitute peaks if none yet so we still render bars while decoding.
-  const renderPeaks = useMemo(() => {
-    if (peaks.length > 0) return peaks;
-    return new Array(60).fill(0.25);
-  }, [peaks]);
-
+  const height = compact ? 22 : 28;
+  // Bars flex to fill the row; downsample so they don't get razor-thin.
+  const bars = useMemo(() => downsample(peaks.length > 0 ? peaks : new Array(48).fill(0.22), 56), [peaks]);
   const playPct = durationMs > 0 ? currentMs / durationMs : 0;
 
-  const height = compact ? 24 : 32;
-  const barW = compact ? 2 : 3;
-  const barGap = compact ? 1 : 2;
-
   return (
-    <div className="flex items-center gap-2.5 group/voice">
+    <div className="flex items-center gap-2.5 max-w-full">
       <audio ref={audioRef} src={src} preload="metadata" />
       <button
         onClick={toggle}
@@ -119,21 +125,22 @@ export function VoicePlayback({
 
       <div
         ref={barsRef}
-        className="flex items-center cursor-pointer select-none"
-        style={{ height, gap: barGap }}
+        className="flex items-center gap-[2px] flex-1 min-w-0 cursor-pointer select-none"
+        style={{ height }}
         onClick={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
           seekTo((e.clientX - r.left) / r.width);
         }}
       >
-        {renderPeaks.map((p, i) => {
-          const filled = i / renderPeaks.length <= playPct;
+        {bars.map((p, i) => {
+          const filled = i / bars.length <= playPct;
           const h = Math.max(2, p * height);
           return (
             <span
               key={i}
+              className="flex-1"
               style={{
-                width: barW,
+                minWidth: 1,
                 height: h,
                 background: filled ? "hsl(var(--foreground))" : "hsl(var(--foreground) / 0.25)",
                 borderRadius: 1,
@@ -147,6 +154,13 @@ export function VoicePlayback({
       <span className="text-[11px] font-mono tabular text-muted-foreground shrink-0">
         {fmtClockMs(currentMs > 0 ? currentMs : durationMs)}
       </span>
+      <button
+        onClick={cycleRate}
+        className="text-[11px] font-mono tabular text-muted-foreground hover:text-foreground shrink-0 px-1 rounded transition"
+        title="Playback speed"
+      >
+        {rate}×
+      </button>
     </div>
   );
 }

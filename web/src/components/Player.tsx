@@ -37,6 +37,7 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
   const [playing, setPlaying] = useState(false);
   const [rate, setRate] = useState(1);
   const [muted, setMuted] = useState(false);
+  const [volume, setVolume] = useState(1);
   const [fullscreen, setFullscreen] = useState(false);
   const [hoverPct, setHoverPct] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -66,17 +67,37 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
     }
   }, [onLoadedMetadata]);
 
+  // Drive the scrubber from rAF *only while playing*. setT runs every frame so
+  // the local scrubber is smooth; the parent callback (which re-renders the
+  // whole editor — comments, telemetry charts) is throttled to ~10fps so
+  // playback doesn't thrash the page.
   useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
     let raf = 0;
-    const loop = () => {
+    let frame = 0;
+    const tick = () => {
+      setT(v.currentTime);
+      if (frame++ % 6 === 0) onTimeUpdate?.(v.currentTime);
+      raf = requestAnimationFrame(tick);
+    };
+    const start = () => { if (!raf) { frame = 0; raf = requestAnimationFrame(tick); } };
+    const stop = () => {
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
       setT(v.currentTime);
       onTimeUpdate?.(v.currentTime);
-      raf = requestAnimationFrame(loop);
     };
-    raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
+    const onSeek = () => { setT(v.currentTime); onTimeUpdate?.(v.currentTime); };
+    v.addEventListener("play", start);
+    v.addEventListener("pause", stop);
+    v.addEventListener("seeked", onSeek);
+    if (!v.paused) start();
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      v.removeEventListener("play", start);
+      v.removeEventListener("pause", stop);
+      v.removeEventListener("seeked", onSeek);
+    };
   }, [onTimeUpdate]);
 
   const seekFromBar = (clientX: number) => {
@@ -123,7 +144,21 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
     if (!v) return;
     v.muted = !v.muted;
     setMuted(v.muted);
+    // Un-muting at zero volume should bump to something audible.
+    if (!v.muted && v.volume === 0) { v.volume = 1; setVolume(1); }
   };
+
+  const setVol = (val: number) => {
+    const v = videoRef.current;
+    if (!v) return;
+    const clamped = Math.max(0, Math.min(1, val));
+    v.volume = clamped;
+    v.muted = clamped === 0;
+    setVolume(clamped);
+    setMuted(clamped === 0);
+  };
+
+  const effectiveVolume = muted ? 0 : volume;
 
   const toggleFullscreen = () => {
     const el = wrapperRef.current;
@@ -211,10 +246,12 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
               onMouseLeave={() => setHoverPct(null)}
             >
               {/* Track background */}
-              <div className="absolute top-1/2 -translate-y-1/2 left-0 right-0 h-1 rounded-full bg-white/15 group-hover/pb:h-1.5 transition-all duration-150" />
-              {/* Filled progress (bluey-white gradient) */}
+              <div className="absolute top-1/2 -translate-y-1/2 left-0 right-0 h-1 rounded-full bg-white/15 group-hover/pb:h-1.5 transition-[height] duration-150" />
+              {/* Filled progress (bluey-white gradient). NB: only height is
+               * transitioned — width updates every frame, so transitioning it
+               * makes the fill rubber-band behind the playhead. */}
               <div
-                className="absolute top-1/2 -translate-y-1/2 left-0 h-1 rounded-full bluey-white-gradient group-hover/pb:h-1.5 transition-all duration-150"
+                className="absolute top-1/2 -translate-y-1/2 left-0 h-1 rounded-full bluey-white-gradient group-hover/pb:h-1.5 transition-[height] duration-150"
                 style={{ width: `${pct}%` }}
               />
               {/* Hover tooltip */}
@@ -289,17 +326,38 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
               >
                 <span>{rate}×</span>
               </button>
-              <button onClick={toggleMute} className="icon-btn" title={muted ? "Unmute" : "Mute"} aria-label={muted ? "Unmute" : "Mute"}>
-                {muted ? (
-                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M2.5 6v4h2l3 2.5v-9L4.5 6h-2z"/><path d="M11 6.5l3 3M14 6.5l-3 3"/>
-                  </svg>
-                ) : (
-                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M2.5 6v4h2l3 2.5v-9L4.5 6h-2z"/><path d="M10.5 5.5a3.5 3.5 0 0 1 0 5M12.5 3.5a6 6 0 0 1 0 9"/>
-                  </svg>
-                )}
-              </button>
+              {/* Volume: icon + slider that expands on hover (flask) */}
+              <div className="flex items-center group/vol">
+                <button onClick={toggleMute} className="icon-btn" title={effectiveVolume === 0 ? "Unmute" : "Mute"} aria-label={effectiveVolume === 0 ? "Unmute" : "Mute"}>
+                  {effectiveVolume === 0 ? (
+                    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M2.5 6v4h2l3 2.5v-9L4.5 6h-2z"/><path d="M11 6.5l3 3M14 6.5l-3 3"/>
+                    </svg>
+                  ) : effectiveVolume < 0.5 ? (
+                    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M2.5 6v4h2l3 2.5v-9L4.5 6h-2z"/><path d="M10.5 5.5a3.5 3.5 0 0 1 0 5"/>
+                    </svg>
+                  ) : (
+                    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M2.5 6v4h2l3 2.5v-9L4.5 6h-2z"/><path d="M10.5 5.5a3.5 3.5 0 0 1 0 5M12.5 3.5a6 6 0 0 1 0 9"/>
+                    </svg>
+                  )}
+                </button>
+                <div className="overflow-hidden w-0 group-hover/vol:w-[68px] focus-within:w-[68px] transition-[width] duration-200 ease-out flex items-center">
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.02}
+                    value={effectiveVolume}
+                    onChange={(e) => setVol(parseFloat(e.target.value))}
+                    className="vol-slider w-14 mx-1.5"
+                    style={{ ["--vol" as string]: `${effectiveVolume * 100}%` }}
+                    title="Volume"
+                    aria-label="Volume"
+                  />
+                </div>
+              </div>
               <button onClick={toggleFullscreen} className="icon-btn" title="Fullscreen" aria-label="Fullscreen">
                 {fullscreen ? (
                   <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
