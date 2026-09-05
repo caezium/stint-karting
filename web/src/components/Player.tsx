@@ -1,6 +1,6 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { fmtTime, fmtLapTime } from "../lib/format";
-import type { Comment, Chapter } from "../lib/types";
+import type { Comment, Chapter, Clip } from "../lib/types";
 import type { VideoLap } from "../lib/laps";
 import { lapAt, prevLapStart, nextLapStart } from "../lib/laps";
 
@@ -13,6 +13,7 @@ export type PlayerHandle = {
 
 export type PlayerProps = {
   src: string | null;
+  frameRate?: Clip["videoFrameRate"];
   comments?: Comment[];
   laps?: VideoLap[];
   chapters?: Chapter[];
@@ -22,9 +23,6 @@ export type PlayerProps = {
   onError?: (msg: string) => void;
   onAddComment?: (atSec: number) => void;
 };
-
-/** Assumed frame rate for single-frame stepping. */
-const FRAME = 1 / 30;
 
 /**
  * Flask-style player: video fills the canvas, controls live in a gradient
@@ -39,9 +37,10 @@ const FRAME = 1 / 30;
  * skip controls.
  */
 export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
-  { src, comments = [], laps = [], chapters = [], onTimeUpdate, onLoadedMetadata, onPlayStateChange, onError },
+  { src, frameRate, comments = [], laps = [], chapters = [], onTimeUpdate, onLoadedMetadata, onPlayStateChange, onError, onAddComment },
   ref,
 ) {
+  const frameSeconds = frameRate ? frameRate.denominator / frameRate.numerator : null;
   const videoRef = useRef<HTMLVideoElement>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -60,7 +59,7 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
     seek: (sec: number) => {
       const v = videoRef.current;
       if (!v) return;
-      v.currentTime = Math.max(0, Math.min(v.duration || sec, sec));
+      if (Number.isFinite(sec)) v.currentTime = Math.max(0, Math.min(Number.isFinite(v.duration) ? v.duration : sec, sec));
     },
     setRate: (r: number) => {
       if (videoRef.current) { videoRef.current.playbackRate = r; setRate(r); }
@@ -68,7 +67,7 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
     toggle: () => {
       const v = videoRef.current;
       if (!v) return;
-      if (v.paused) void v.play().catch(() => undefined);
+      if (v.paused) void v.play().catch(() => onError?.("Playback could not start. Check that the video is available."));
       else v.pause();
     },
   }));
@@ -88,13 +87,13 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
     const v = videoRef.current;
     if (!v) return;
     let raf = 0;
-    let frame = 0;
-    const tick = () => {
+    let lastUpdate = 0;
+    const tick = (now: number) => {
       setT(v.currentTime);
-      if (frame++ % 6 === 0) onTimeUpdate?.(v.currentTime);
+      if (now - lastUpdate >= 100) { onTimeUpdate?.(v.currentTime); lastUpdate = now; }
       raf = requestAnimationFrame(tick);
     };
-    const start = () => { if (!raf) { frame = 0; raf = requestAnimationFrame(tick); } };
+    const start = () => { if (!raf) { lastUpdate = 0; raf = requestAnimationFrame(tick); } };
     const stop = () => {
       if (raf) { cancelAnimationFrame(raf); raf = 0; }
       setT(v.currentTime);
@@ -111,7 +110,13 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
       v.removeEventListener("pause", stop);
       v.removeEventListener("seeked", onSeek);
     };
-  }, [onTimeUpdate]);
+  }, [src, onTimeUpdate]);
+
+  useEffect(() => {
+    setT(0); setD(0); setPlaying(false); onTimeUpdate?.(0);
+    const video = videoRef.current;
+    if (video) { video.playbackRate = rate; video.volume = volume; video.muted = muted; }
+  }, [src]);
 
   const seekFromBar = (clientX: number) => {
     const bar = barRef.current;
@@ -173,9 +178,9 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
 
   const stepFrame = (dir: -1 | 1) => {
     const v = videoRef.current;
-    if (!v) return;
+    if (!v || frameSeconds === null) return;
     v.pause();
-    v.currentTime = Math.max(0, Math.min(d || v.currentTime, v.currentTime + dir * FRAME));
+    v.currentTime = Math.max(0, Math.min(d || v.currentTime, v.currentTime + dir * frameSeconds));
   };
 
   const cycleRate = () => {
@@ -290,7 +295,7 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
           onError={() => onError?.("Couldn't load this video.")}
           onClick={() => {
             const v = videoRef.current; if (!v) return;
-            if (v.paused) void v.play().catch(() => undefined); else v.pause();
+            if (v.paused) void v.play().catch(() => onError?.("Playback could not start. Check that the video is available.")); else v.pause();
           }}
           className="block w-full h-full object-contain bg-black cursor-pointer"
         />
@@ -438,7 +443,7 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
                 title="Play / pause (space)"
                 onClick={() => {
                   const v = videoRef.current; if (!v) return;
-                  if (v.paused) void v.play().catch(() => undefined); else v.pause();
+                  if (v.paused) void v.play().catch(() => onError?.("Playback could not start. Check that the video is available.")); else v.pause();
                 }}
               >
                 {playing ? (
@@ -448,7 +453,7 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
                 )}
               </button>
               <span className="font-mono text-[13px] tabular select-none whitespace-nowrap flex items-center px-1.5">
-                <span className="text-foreground">{fmtTime(t)}</span>
+                <span aria-label="Playback time" className="text-foreground">{fmtTime(t)}</span>
                 <span className="text-muted-foreground mx-1.5">/</span>
                 <span className="text-muted-foreground">{fmtTime(d)}</span>
               </span>
@@ -465,12 +470,12 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
                 </svg>
               </button>
               {/* Frame stepping — for pinning a note to the exact apex frame */}
-              <button onClick={() => stepFrame(-1)} className="icon-btn" title="Previous frame (,)" aria-label="Previous frame">
+              <button disabled={!frameRate} onClick={() => stepFrame(-1)} className="icon-btn" title="Previous frame (,)" aria-label="Previous frame">
                 <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor">
                   <path d="M10.5 3 5 8l5.5 5z" /><rect x="3.5" y="3" width="1.4" height="10" rx="0.4" />
                 </svg>
               </button>
-              <button onClick={() => stepFrame(1)} className="icon-btn" title="Next frame (.)" aria-label="Next frame">
+              <button disabled={!frameRate} onClick={() => stepFrame(1)} className="icon-btn" title="Next frame (.)" aria-label="Next frame">
                 <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor">
                   <path d="M5.5 3 11 8l-5.5 5z" /><rect x="11.1" y="3" width="1.4" height="10" rx="0.4" />
                 </svg>
@@ -495,6 +500,7 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
               )}
             </div>
             <div className="flex items-center gap-1">
+              {onAddComment && <button className="pill-ghost" onClick={() => onAddComment(videoRef.current?.currentTime ?? t)} title="Add feedback (N)">Note</button>}
               <button
                 onClick={cycleRate}
                 title="Playback speed"

@@ -59,24 +59,14 @@ export function TrackMap({ parsed, offset, currentTime, laps, isolateLapId, onSe
 
   const dataT = currentTime - offset;
 
-  // Which slice of samples to highlight: an isolated lap, else the lap the
-  // playhead is in, else the whole trace.
+  const activeIndex = lapIndexAt(laps, currentTime);
+  const target = (isolateLapId && laps.find((lap) => lap.id === isolateLapId)) || (activeIndex >= 0 ? laps[activeIndex]! : null);
   const highlight = useMemo(() => {
-    if (!parsed || parsed.t.length === 0) return null;
-    const target =
-      (isolateLapId && laps.find((l) => l.id === isolateLapId)) ||
-      (() => {
-        const i = lapIndexAt(laps, currentTime);
-        return i < 0 ? null : laps[i]!;
-      })();
-    if (!target) return null;
-    const startData = target.startT - offset;
-    const endData = (target.endT ?? currentTime + 1) - offset;
-    const a = sampleIndexAt(parsed.t, startData);
-    const b = sampleIndexAt(parsed.t, endData);
-    if (a < 0 || b <= a) return null;
-    return { a, b, lap: target };
-  }, [parsed, laps, isolateLapId, currentTime, offset]);
+    if (!parsed || !target) return null;
+    const a = sampleIndexAt(parsed.t, target.startT - offset);
+    const b = sampleIndexAt(parsed.t, target.endT === null ? parsed.duration : target.endT - offset);
+    return a >= 0 && b > a ? { a, b, lap: target } : null;
+  }, [parsed, target, offset]);
 
   // Geographic bounds of the whole session, plus the projection scale.
   const geo = useMemo(() => {
@@ -93,7 +83,7 @@ export function TrackMap({ parsed, offset, currentTime, laps, isolateLapId, onSe
       if (lo < minLon) minLon = lo;
       if (lo > maxLon) maxLon = lo;
     }
-    if (!Number.isFinite(minLat) || maxLat === minLat) return null;
+    if (!Number.isFinite(minLat) || (maxLat === minLat && maxLon === minLon)) return null;
     const midLat = (minLat + maxLat) / 2;
     return { minLat, maxLat, minLon, maxLon, lonScale: Math.cos((midLat * Math.PI) / 180) };
   }, [lat, lon]);
@@ -107,14 +97,14 @@ export function TrackMap({ parsed, offset, currentTime, laps, isolateLapId, onSe
     ro.observe(wrap);
     setSize({ w: wrap.clientWidth, h: wrap.clientHeight });
     return () => ro.disconnect();
-  }, []);
+  }, [geo]);
 
   // Project a sample to canvas px. Aspect-correct, letterboxed, 10px inset.
   const project = useMemo(() => {
     if (!geo || size.w === 0 || size.h === 0) return null;
     const pad = 12;
-    const spanLat = geo.maxLat - geo.minLat;
-    const spanLon = (geo.maxLon - geo.minLon) * geo.lonScale;
+    const spanLat = Math.max(1e-7, geo.maxLat - geo.minLat);
+    const spanLon = Math.max(1e-7, (geo.maxLon - geo.minLon) * geo.lonScale);
     if (spanLat <= 0 || spanLon <= 0) return null;
     const scale = Math.min((size.w - pad * 2) / spanLon, (size.h - pad * 2) / spanLat);
     const offX = (size.w - spanLon * scale) / 2;

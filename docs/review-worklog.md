@@ -11,9 +11,9 @@ with share links, comments, voice notes, laps, chapters and editing exports.
 
 - [x] Safe application startup, explicit data location, migrations and test harness.
 - [x] Transactional file ownership, validated uploads, cleanup and media streaming.
-- [ ] Guest identity, consistent HTTP/WebSocket authentication and resilient UI updates.
+- [x] Guest identity, consistent HTTP/WebSocket authentication and resilient UI updates.
 - [x] One telemetry parser and one lap-boundary model, shared contracts and chart calculations.
-- [ ] Recording/player/map lifetimes and complete error feedback.
+- [x] Recording/player/map lifetimes and complete error feedback.
 - [ ] Accurate exports, bounded XRK conversion, dependency updates and documentation.
 - [ ] Independent review, regression tests, browser verification and final saved changes.
 
@@ -44,3 +44,14 @@ operations own complete ordered boundary sets and preserve manual crossings.
 DataPanel is split into chart rendering and pure trace calculations; replacing
 telemetry is available without removing the old attachment first. Seven test
 groups, typecheck and build pass, including numerical GPS/interpolation tests.
+
+Unit 4: A single workspace endpoint supplies consistent initial/reconnect state;
+HTTP acknowledgements render independently of the socket. Recording resources
+have one lifecycle owner, including pending starts and failed audio setup.
+Transcription requires a new explicit opt-in with disclosure. Player/map
+listeners follow media lifetime, frame controls use detected frame rates, and
+N focuses a note at the actual paused frame. Missing videos can be reattached
+to their existing clips. Six Chromium browser scenarios pass, including real
+record/save/playback, microphone cleanup, painted GPS map, late video attachment,
+guest posting with blocked sockets and reconnect catch-up without a reload.
+Typecheck/build and all seven Node test groups also pass.

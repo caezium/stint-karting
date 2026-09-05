@@ -1,3 +1,4 @@
+import { preference, savePreference } from "../lib/preferences";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
@@ -39,7 +40,7 @@ export function ProjectPage() {
     let cancel = false;
     (async () => {
       if (tokenFromUrl) {
-        try { await api.claimProject(id, tokenFromUrl); } catch { /* swallow */ }
+        // getProject validates the share token and establishes its cookie.
       }
       try {
         const r = await api.getProject(id, tokenFromUrl);
@@ -48,7 +49,7 @@ export function ProjectPage() {
         setRole(r.role);
         if (r.role === "owner") setMyName("Owner");
         else {
-          const stored = localStorage.getItem(`guestName:${id}`);
+          const stored = preference(`guestName:${id}`);
           if (stored) setMyName(stored);
           else setNeedsGuestName(true);
         }
@@ -69,6 +70,9 @@ export function ProjectPage() {
         name: myName || (role === "owner" ? "Owner" : "Guest"),
       },
       {
+        onOpen: () => {
+          void Promise.all([api.getProject(id), api.listClips(id)]).then(([p, c]) => { setProject(p.project); setClips(c.clips); }).catch((error: unknown) => setError(error instanceof Error ? error.message : "Couldn't refresh project"));
+        },
         onEvent: (e) => {
           if (e.type === "clip.created") {
             setClips((arr) => (arr.some((x) => x.id === e.clip.id) ? arr : [...arr, e.clip]).sort(byOrder));
@@ -84,42 +88,23 @@ export function ProjectPage() {
         },
       },
     );
-  }, [id, project, role, myName, tokenFromUrl]);
+  }, [id, project?.id, role, myName, tokenFromUrl]);
 
   const onGuestName = (name: string) => {
-    localStorage.setItem(`guestName:${id}`, name);
+    savePreference(`guestName:${id}`, name);
     setMyName(name);
     setNeedsGuestName(false);
   };
 
-  async function probeDuration(f: File): Promise<number | null> {
-    return new Promise((resolve) => {
-      const v = document.createElement("video");
-      v.preload = "metadata";
-      v.muted = true;
-      v.onloadedmetadata = () => {
-        const d = Number.isFinite(v.duration) ? v.duration : null;
-        URL.revokeObjectURL(v.src);
-        resolve(d);
-      };
-      v.onerror = () => { URL.revokeObjectURL(v.src); resolve(null); };
-      v.src = URL.createObjectURL(f);
-    });
-  }
-
   const onAddFile = useCallback(
     async (file: File) => {
-      const MAX = 30 * 1024 * 1024 * 1024;
-      if (file.size > MAX) {
-        setError(`That file is ${fmtBytes(file.size)} — over the 30 GB limit.`);
-        return;
-      }
+      if (uploading) return;
       setError(null);
       setUploading({ name: file.name, progress: 0 });
       try {
         const created = await api.createClip(id, { name: file.name.replace(/\.[^.]+$/, "") });
-        const dur = await probeDuration(file);
-        await api.uploadClipVideo(created.clip.id, file, dur ?? undefined, (pct) =>
+        setClips((rows) => [...rows.filter((row) => row.id !== created.clip.id), created.clip]);
+        await api.uploadClipVideo(created.clip.id, file, undefined, (pct) =>
           setUploading({ name: file.name, progress: pct }),
         );
         nav(`/c/${created.clip.id}`);
@@ -129,7 +114,7 @@ export function ProjectPage() {
         setUploading(null);
       }
     },
-    [id, nav],
+    [id, nav, uploading],
   );
 
   const onDeleteClip = async (clip: Clip) => {

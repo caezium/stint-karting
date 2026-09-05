@@ -1,6 +1,7 @@
+import { useVoiceRecording } from "../lib/useVoiceRecording";
 import { useEffect, useRef, useState } from "react";
 import { fmtClock } from "../lib/format";
-import { canRecord, createRecorder, fmtClockMs, canTranscribe, createTranscriber, type RecordingHandle, type TranscriberHandle } from "../lib/audio";
+import { canRecord, fmtClockMs, canTranscribe, type RecordingHandle } from "../lib/audio";
 import { isTextComposing } from "../lib/text";
 
 /**
@@ -31,7 +32,7 @@ type VoiceSubmit = {
   transcript?: string;
 };
 
-const TX_KEY = "stint:autoTranscribe";
+const TX_KEY = "stint:autoTranscribe:consent-v2";
 
 export function CommentComposer({
   t,
@@ -41,6 +42,7 @@ export function CommentComposer({
   onVoiceSubmit,
   placeholder = "Type feedback…",
   autoFocus = false,
+  focusRequest = 0,
   alwaysOn = false,
 }: {
   /** Live playhead time; snapshotted when the user starts composing. */
@@ -52,6 +54,7 @@ export function CommentComposer({
   onVoiceSubmit?: (body: string, atT: number | null, voice: VoiceSubmit) => Promise<void> | void;
   placeholder?: string;
   autoFocus?: boolean;
+  focusRequest?: number;
   alwaysOn?: boolean;
 }) {
   const [body, setBody] = useState("");
@@ -61,18 +64,22 @@ export function CommentComposer({
   const [pinnedT, setPinnedT] = useState<number | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [autoTx, setAutoTx] = useState(() => {
-    try { return localStorage.getItem(TX_KEY) !== "0"; } catch { return true; }
+    try { return localStorage.getItem(TX_KEY) === "1"; } catch { return false; }
   });
   const taRef = useRef<HTMLTextAreaElement>(null);
-  const txRef = useRef<TranscriberHandle | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!showSettings) return;
+    const key = (event: KeyboardEvent) => { if (event.key === "Escape") setShowSettings(false); };
+    const outside = (event: PointerEvent) => { if (event.target instanceof Node && !rootRef.current?.contains(event.target)) setShowSettings(false); };
+    document.addEventListener("keydown", key); document.addEventListener("pointerdown", outside);
+    return () => { document.removeEventListener("keydown", key); document.removeEventListener("pointerdown", outside); };
+  }, [showSettings]);
   const recorderSupported = canRecord();
   const transcribeSupported = canTranscribe();
 
-  type VoiceState =
-    | { kind: "idle" }
-    | { kind: "recording"; handle: RecordingHandle }
-    | { kind: "preview"; blob: Blob; mime: string; durationMs: number; peaks: number[]; url: string; transcript: string };
-  const [voice, setVoice] = useState<VoiceState>({ kind: "idle" });
+  const recording = useVoiceRecording(autoTx && transcribeSupported);
+  const { voice } = recording;
 
   const toggleAutoTx = () => {
     setAutoTx((v) => {
@@ -87,10 +94,9 @@ export function CommentComposer({
   }, [autoFocus]);
 
   useEffect(() => {
-    return () => {
-      if (voice.kind === "preview") URL.revokeObjectURL(voice.url);
-    };
-  }, [voice]);
+    if (focusRequest > 0) { setTextMode(true); setPinnedT(t); }
+  }, [focusRequest]);
+  useEffect(() => { if (textMode) taRef.current?.focus(); }, [textMode, focusRequest]);
 
   const autoResize = () => {
     const el = taRef.current;
@@ -117,58 +123,26 @@ export function CommentComposer({
 
   const submitText = async () => {
     const trimmed = body.trim();
-    if (!trimmed) return;
+    if (!trimmed || busy) return;
     setBusy(true);
     try {
       await onSubmit(trimmed, pinnedT ?? t);
       reset();
+    } catch (error) { setError(error instanceof Error ? error.message : "Couldn't post feedback");
     } finally {
       setBusy(false);
     }
   };
 
   const startRecording = async () => {
-    setError(null);
-    snapshot();
-    try {
-      const handle = await createRecorder();
-      await handle.start();
-      // Kick off live transcription in parallel (best-effort, opt-in).
-      if (autoTx && transcribeSupported) {
-        txRef.current = createTranscriber();
-        txRef.current?.start();
-      }
-      setVoice({ kind: "recording", handle });
-    } catch (e) {
-      setError((e as Error).message ?? "Couldn't access the microphone.");
-    }
+    if (busy) return;
+    setError(null); snapshot(); await recording.start();
   };
-
-  const stopRecording = async () => {
-    if (voice.kind !== "recording") return;
-    const r = await voice.handle.stop();
-    let transcript = "";
-    if (txRef.current) {
-      txRef.current.stop();
-      // Give the recogniser a tick to flush its final result.
-      await new Promise((res) => setTimeout(res, 350));
-      transcript = txRef.current.text;
-      txRef.current = null;
-    }
-    const url = URL.createObjectURL(r.blob);
-    setVoice({ kind: "preview", blob: r.blob, mime: r.mime, durationMs: r.durationMs, peaks: r.peaks, url, transcript });
-  };
-
-  const cancelRecording = () => {
-    if (txRef.current) { txRef.current.stop(); txRef.current = null; }
-    if (voice.kind === "recording") voice.handle.cancel();
-    if (voice.kind === "preview") URL.revokeObjectURL(voice.url);
-    setVoice({ kind: "idle" });
-    setPinnedT(null);
-  };
+  const stopRecording = recording.stop;
+  const cancelRecording = () => { recording.reset(); setPinnedT(null); };
 
   const submitVoice = async () => {
-    if (voice.kind !== "preview") return;
+    if (voice.kind !== "preview" || busy) return;
     if (!onVoiceSubmit) { setError("Voice notes aren't wired up here."); return; }
     setBusy(true);
     try {
@@ -179,8 +153,7 @@ export function CommentComposer({
         peaks: voice.peaks,
         transcript: voice.transcript || undefined,
       });
-      URL.revokeObjectURL(voice.url);
-      setVoice({ kind: "idle" });
+      recording.reset();
       reset();
     } catch (e) {
       setError((e as Error).message);
@@ -228,7 +201,7 @@ export function CommentComposer({
   const showTextInput = (textMode || voice.kind === "preview") && voice.kind !== "recording";
 
   return (
-    <div className="relative rounded-2xl bg-foreground/[0.04] border border-foreground/[0.07] px-3.5 py-3 transition-colors">
+    <div ref={rootRef} className="relative rounded-2xl bg-foreground/[0.04] border border-foreground/[0.07] px-3.5 py-3 transition-colors">
       {/* Settings popover (auto-transcribe toggle) */}
       {showSettings && (
         <>
@@ -245,7 +218,7 @@ export function CommentComposer({
               <span className="flex-1 min-w-0">
                 <span className="block text-[13px] text-foreground leading-tight">Transcribe voice notes</span>
                 <span className="block text-[11px] text-muted-foreground leading-tight">
-                  {transcribeSupported ? "Uses your browser's speech recognition" : "Not supported in this browser"}
+                  {transcribeSupported ? "May send audio to your browser’s speech service (Google in Chrome)" : "Not supported in this browser"}
                 </span>
               </span>
               <span className={`shrink-0 w-8 h-[18px] rounded-full transition-colors relative ${autoTx && transcribeSupported ? "bg-success/80" : "bg-foreground/15"}`}>
@@ -266,7 +239,7 @@ export function CommentComposer({
           peaks={voice.peaks}
           durationMs={voice.durationMs}
           transcript={voice.transcript}
-          onRetake={() => { URL.revokeObjectURL(voice.url); setVoice({ kind: "idle" }); void startRecording(); }}
+          onRetake={() => { recording.reset(); void startRecording(); }}
           onDiscard={cancelRecording}
         />
       )}
@@ -276,12 +249,13 @@ export function CommentComposer({
         <div
           tabIndex={0}
           onKeyDown={(e) => {
-            if (e.key === "Enter") { e.preventDefault(); recorderSupported ? void startRecording() : enterTextMode(); }
+            if (e.key === "Enter" && e.target === e.currentTarget) { e.preventDefault(); recorderSupported ? void startRecording() : enterTextMode(); }
           }}
           className="outline-none"
         >
           <div className="flex items-center justify-between">
             <button
+              disabled={recording.starting || busy}
               onClick={() => (recorderSupported ? void startRecording() : enterTextMode())}
               className="flex items-center gap-2 text-[13px] text-foreground/90 hover:text-foreground transition"
             >
@@ -320,7 +294,7 @@ export function CommentComposer({
             onChange={(e) => { setBody(e.target.value); autoResize(); }}
             onKeyDown={(e) => {
               if (isTextComposing(e)) return;
-              if (e.key === "Escape" && voice.kind !== "preview" && !body.trim()) { e.preventDefault(); setTextMode(false); setPinnedT(null); }
+              if (e.key === "Escape" && voice.kind !== "preview") { e.preventDefault(); setTextMode(false); setPinnedT(null); onCancel?.(); }
               if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
                 e.preventDefault();
                 if (voice.kind === "preview") void submitVoice(); else void submitText();
@@ -363,10 +337,10 @@ export function CommentComposer({
         </div>
       )}
 
-      {error && (
+      {(error || recording.error) && (
         <div className="mt-1.5 text-[11px] text-destructive flex items-center justify-between">
-          <span>{error}</span>
-          <button onClick={() => setError(null)} className="text-muted-foreground hover:text-foreground">✕</button>
+          <span role="alert">{error || recording.error}</span>
+          <button onClick={() => { setError(null); recording.clearError(); }} className="text-muted-foreground hover:text-foreground">✕</button>
         </div>
       )}
     </div>

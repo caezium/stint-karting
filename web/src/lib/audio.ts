@@ -56,116 +56,66 @@ export function canRecord(): boolean {
  */
 export async function createRecorder(): Promise<RecordingHandle> {
   if (!canRecord()) throw new Error("This browser can't record audio.");
-
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: {
-      echoCancellation: true,
-      noiseSuppression: true,
-      // Don't autoGainControl — voice coaching notes benefit from preserving
-      // the user's actual delivery level.
-      autoGainControl: false,
-    },
-  });
-
-  const mime = pickRecorderMime();
-  const recorder = new MediaRecorder(
-    stream,
-    mime ? { mimeType: mime, audioBitsPerSecond: 128_000 } : undefined,
-  );
-  const chunks: Blob[] = [];
-  recorder.addEventListener("dataavailable", (e) => {
-    if (e.data && e.data.size > 0) chunks.push(e.data);
-  });
-
-  // Audio graph for the live waveform meter.
-  const AudioCtx =
-    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext ||
-    window.AudioContext;
-  const ctx = new AudioCtx();
-  if (ctx.state === "suspended") await ctx.resume(); // iOS Safari needs this
-  const source = ctx.createMediaStreamSource(stream);
-  const analyser = ctx.createAnalyser();
-  analyser.fftSize = 1024;
-  analyser.smoothingTimeConstant = 0.4;
-  source.connect(analyser);
-  const buffer = new Uint8Array(analyser.fftSize);
-
-  let startedAt = 0;
-  let stoppedAt = 0;
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false } });
+  let ctx: AudioContext | undefined;
+  let recorder: MediaRecorder | undefined;
   let raf = 0;
-  let lastPeak = 0;
-  // Rolling peaks: every ~25ms we drop the max abs deviation from 128 into a
-  // bucket; the recording UI uses this to draw an oscillogram-style bar chart.
-  const rollingPeaks: number[] = [];
-  let lastTick = 0;
-
-  function tick(now: number) {
-    analyser.getByteTimeDomainData(buffer);
-    let peak = 0;
-    for (let i = 0; i < buffer.length; i++) {
-      const v = Math.abs(buffer[i]! - 128) / 128;
-      if (v > peak) peak = v;
-    }
-    lastPeak = peak;
-    if (lastTick === 0) lastTick = now;
-    if (now - lastTick > 25) {
-      rollingPeaks.push(peak);
-      // Cap the rolling buffer at 30 seconds @ 25ms = 1200 entries; older
-      // entries roll out the front so the live waveform stays bounded.
-      if (rollingPeaks.length > 1200) rollingPeaks.shift();
-      lastTick = now;
-    }
-    if (recorder.state === "recording") raf = requestAnimationFrame(tick);
-  }
-
-  const handle: RecordingHandle = {
-    sample: buffer,
-    get elapsedMs() {
-      if (!startedAt) return 0;
-      return (stoppedAt || performance.now()) - startedAt;
-    },
-    start: async () => {
-      startedAt = performance.now();
-      recorder.start(100); // chunked every 100ms so dataavailable fires
-      raf = requestAnimationFrame(tick);
-    },
-    stop: () =>
-      new Promise((resolve) => {
-        recorder.addEventListener(
-          "stop",
-          () => {
-            stoppedAt = performance.now();
-            cancelAnimationFrame(raf);
-            // Tear down the mic stream + audio graph.
-            stream.getTracks().forEach((t) => t.stop());
-            void ctx.close();
-            const finalMime = recorder.mimeType || mime || "audio/webm";
-            const blob = new Blob(chunks, { type: finalMime });
-            // Resample rolling peaks down to ~120 buckets for storage.
-            const peaks = resamplePeaks(rollingPeaks, 120);
-            resolve({
-              blob,
-              mime: finalMime,
-              durationMs: stoppedAt - startedAt,
-              peaks,
-            });
-          },
-          { once: true },
-        );
-        recorder.stop();
-      }),
-    cancel: () => {
-      cancelAnimationFrame(raf);
-      try { recorder.stop(); } catch { /* noop */ }
-      stream.getTracks().forEach((t) => t.stop());
-      void ctx.close();
-    },
+  let stopped = false;
+  const cleanup = () => {
+    cancelAnimationFrame(raf);
+    stream.getTracks().forEach((track) => track.stop());
+    if (ctx && ctx.state !== "closed") void ctx.close().catch(() => undefined);
   };
-
-  // expose lastPeak via a getter-friendly hack so callers can read live volume
-  Object.defineProperty(handle, "lastPeak", { get: () => lastPeak });
-
-  return handle;
+  try {
+    const mime = pickRecorderMime();
+    recorder = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 128000 } : undefined);
+    const active = recorder;
+    ctx = new AudioContext();
+    if (ctx.state === "suspended") await ctx.resume();
+    const source = ctx.createMediaStreamSource(stream);
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 1024;
+    source.connect(analyser);
+    const sample = new Uint8Array(analyser.fftSize);
+    const chunks: Blob[] = [], peaks: number[] = [];
+    let started = 0, ended = 0, lastPeakTime = 0;
+    active.addEventListener("dataavailable", (event) => { if (event.data.size) chunks.push(event.data); });
+    const tick = (now: number) => {
+      analyser.getByteTimeDomainData(sample);
+      if (now - lastPeakTime >= 50) {
+        let peak = 0;
+        for (const value of sample) peak = Math.max(peak, Math.abs(value - 128) / 128);
+        peaks.push(peak); lastPeakTime = now;
+      }
+      if (!stopped) raf = requestAnimationFrame(tick);
+    };
+    return {
+      sample,
+      get elapsedMs() { return started ? (ended || performance.now()) - started : 0; },
+      start: async () => {
+        try { active.start(100); started = performance.now(); raf = requestAnimationFrame(tick); }
+        catch (error) { cleanup(); throw error; }
+      },
+      stop: () => new Promise((resolve, reject) => {
+        if (stopped || active.state === "inactive") { cleanup(); reject(new Error("Recording has already stopped")); return; }
+        stopped = true; ended = performance.now();
+        active.addEventListener("stop", () => {
+          cleanup();
+          const type = active.mimeType || mime || "audio/webm";
+          resolve({ blob: new Blob(chunks, { type }), mime: type, durationMs: ended - started, peaks: resamplePeaks(peaks, 120) });
+        }, { once: true });
+        active.addEventListener("error", () => { cleanup(); reject(new Error("Recording failed")); }, { once: true });
+        active.stop();
+        // Release the microphone immediately, even if the browser delays 'stop'.
+        cleanup();
+      }),
+      cancel: () => { stopped = true; if (active.state !== "inactive") active.stop(); cleanup(); },
+    };
+  } catch (error) {
+    if (recorder && recorder.state !== "inactive") recorder.stop();
+    cleanup();
+    throw error;
+  }
 }
 
 /** Downsample an array of peaks to exactly `n` buckets via max-pooling. */
@@ -202,13 +152,15 @@ export function resamplePeaks(src: number[], n: number): number[] {
  * an existing audio file via a future drag-drop flow).
  */
 export async function decodePeaks(url: string, buckets = 120): Promise<{ peaks: number[]; duration: number } | null> {
+  let ctx: AudioContext | undefined;
   try {
     const res = await fetch(url, { credentials: "include" });
+    if (!res.ok) return null;
     const buf = await res.arrayBuffer();
     const AudioCtx =
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext ||
       window.AudioContext;
-    const ctx = new AudioCtx();
+    ctx = new AudioCtx();
     const audioBuf = await ctx.decodeAudioData(buf);
     const ch = audioBuf.getChannelData(0);
     const out: number[] = [];
@@ -227,11 +179,10 @@ export async function decodePeaks(url: string, buckets = 120): Promise<{ peaks: 
     for (const v of out) if (v > m) m = v;
     if (m > 0) for (let i = 0; i < out.length; i++) out[i] = out[i]! / m;
     const duration = audioBuf.duration;
-    void ctx.close();
     return { peaks: out, duration };
   } catch {
     return null;
-  }
+  } finally { if (ctx && ctx.state !== "closed") await ctx.close().catch(() => undefined); }
 }
 
 export function fmtClockMs(ms: number): string {
@@ -306,7 +257,7 @@ export function createTranscriber(lang = "en-US"): TranscriberHandle | null {
 
   return {
     start: () => { running = true; try { rec.start(); } catch { /* noop */ } },
-    stop: () => { running = false; try { rec.stop(); } catch { /* noop */ } },
+    stop: () => { running = false; try { rec.abort(); } catch { /* already stopped */ } },
     get text() { return (finalText + interim).replace(/\s+/g, " ").trim(); },
   };
 }

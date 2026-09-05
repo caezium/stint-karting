@@ -15,12 +15,15 @@
     "typecheck": "npm run build -w shared && npm run typecheck -w server && npm run typecheck -w web",
     "clean": "node scripts/clean.mjs",
     "test": "node --import tsx --test tests/*.test.ts",
-    "pretest": "npm run build -w shared"
+    "pretest": "npm run build -w shared",
+    "test:browser": "npm run build && playwright test"
   },
   "devDependencies": {
+    "@playwright/test": "^1.63.0",
     "concurrently": "^10.0.5"
   },
   "engines": {
     "node": ">=22.12.0"
-  }
+  },
+  "type": "module"
 }

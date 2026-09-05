@@ -1,11 +1,14 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, useParams } from "react-router-dom";
 import "./index.css";
 import { HomePage } from "./pages/Home";
 import { ProjectPage } from "./pages/Project";
 import { ClipPage } from "./pages/Clip";
 import { NotFoundPage } from "./pages/NotFound";
+
+function ProjectRoute() { const { id } = useParams(); return <ProjectPage key={id} />; }
+function ClipRoute() { const { id } = useParams(); return <ClipPage key={id} />; }
 
 const root = document.getElementById("root")!;
 createRoot(root).render(
@@ -13,8 +16,8 @@ createRoot(root).render(
     <BrowserRouter>
       <Routes>
         <Route path="/" element={<HomePage />} />
-        <Route path="/p/:id" element={<ProjectPage />} />
-        <Route path="/c/:id" element={<ClipPage />} />
+        <Route path="/p/:id" element={<ProjectRoute />} />
+        <Route path="/c/:id" element={<ClipRoute />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </BrowserRouter>

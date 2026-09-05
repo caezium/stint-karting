@@ -1,4 +1,4 @@
-import type { Project, Clip, Comment, Role, WorkflowStatus, Lap, Chapter } from "./types";
+import type { Project, Clip, Comment, Role, WorkflowStatus, Lap, Chapter, ClipWorkspace } from "./types";
 
 async function req<T>(input: RequestInfo, init?: RequestInit): Promise<T> {
   const r = await fetch(input, { credentials: "include", ...init });
@@ -59,6 +59,7 @@ export const api = {
       headers: jsonHeaders,
       body: JSON.stringify(body),
     }),
+  getClipWorkspace: (id: string, token?: string | null, signal?: AbortSignal) => req<ClipWorkspace>(`/api/clips/${id}/workspace${token ? `?t=${encodeURIComponent(token)}` : ""}`, { signal }),
   getClip: (id: string, token?: string | null) => req<{ clip: Clip }>(`/api/clips/${id}${token ? `?t=${encodeURIComponent(token)}` : ""}`),
   updateClip: (id: string, patch: { name?: string; workflowStatus?: WorkflowStatus; sortOrder?: number }) =>
     req<{ clip: Clip }>(`/api/clips/${id}`, {

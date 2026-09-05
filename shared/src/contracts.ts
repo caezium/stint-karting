@@ -125,3 +125,5 @@ export type ServerEvent =
   | { type: "laps.changed"; clipId: string; laps: Lap[] }
   | { type: "chapters.changed"; clipId: string; chapters: Chapter[] }
   | { type: "presence"; users: PresenceUser[] };
+
+export type ClipWorkspace = { clip: Clip; project: Project; role: Role; actorId: string; comments: Comment[]; laps: Lap[]; chapters: Chapter[] };

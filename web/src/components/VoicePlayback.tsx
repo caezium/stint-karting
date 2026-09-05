@@ -39,6 +39,7 @@ export function VoicePlayback({
   const audioRef = useRef<HTMLAudioElement>(null);
   const barsRef = useRef<HTMLDivElement>(null);
   const [playing, setPlaying] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [currentMs, setCurrentMs] = useState(0);
   const [durationMs, setDurationMs] = useState((initialDuration ?? 0) * 1000);
   const [rate, setRate] = useState(1);
@@ -74,6 +75,7 @@ export function VoicePlayback({
     a.addEventListener("pause", onPause);
     a.addEventListener("ended", onEnd);
     return () => {
+      a.pause();
       a.removeEventListener("loadedmetadata", onLoaded);
       a.removeEventListener("timeupdate", onTime);
       a.removeEventListener("play", onPlay);
@@ -85,7 +87,7 @@ export function VoicePlayback({
   const toggle = () => {
     const a = audioRef.current;
     if (!a) return;
-    if (a.paused) void a.play().catch(() => undefined);
+    if (a.paused) void a.play().catch(() => setError("Couldn't play this recording"));
     else a.pause();
   };
 
@@ -99,7 +101,7 @@ export function VoicePlayback({
     const a = audioRef.current;
     if (!a || !durationMs) return;
     a.currentTime = (frac * durationMs) / 1000;
-    if (!playing) void a.play().catch(() => undefined);
+    if (!playing) void a.play().catch(() => setError("Couldn't play this recording"));
   };
 
   const height = compact ? 22 : 28;
@@ -109,7 +111,8 @@ export function VoicePlayback({
 
   return (
     <div className="flex items-center gap-2.5 max-w-full">
-      <audio ref={audioRef} src={src} preload="metadata" />
+      <audio ref={audioRef} src={src} preload="metadata" onError={() => setError("This recording is missing or unreadable")} />
+      {error && <span role="alert" className="text-xs text-destructive">{error}</span>}
       <button
         onClick={toggle}
         className="w-7 h-7 rounded-full flex items-center justify-center bg-foreground/10 hover:bg-foreground/20 text-foreground shrink-0 transition"

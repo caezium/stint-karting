@@ -17,17 +17,22 @@ import { isTextComposing } from "../lib/text";
 export function HomePage() {
   const nav = useNavigate();
   const [projects, setProjects] = useState<Project[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const filtered = projects?.filter((project) => project.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())) ?? null;
 
-  useEffect(() => {
-    api.listMyProjects()
+  const load = () => {
+    setError(null);
+    void api.listMyProjects()
       .then((r) => setProjects(r.projects))
-      .catch(() => setProjects([]));
-  }, []);
+      .catch((error: unknown) => setError(error instanceof Error ? error.message : "Couldn't load projects"));
+  };
+  useEffect(load, []);
 
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground">
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-[260px_1fr] min-h-0">
-        <Sidebar projects={projects} />
+        <Sidebar projects={filtered} query={query} onQuery={setQuery} />
         <main className="overflow-y-auto px-6 pb-12">
           <div className="max-w-3xl mx-auto pt-12 pb-8 text-center">
             <div className="wordmark text-[72px] text-foreground leading-none">stint</div>
@@ -37,7 +42,7 @@ export function HomePage() {
           <div className="max-w-3xl mx-auto">
             <CreateProjectCard onCreate={(id) => nav(`/p/${id}`)} />
 
-            {projects === null ? (
+            {error ? <div role="alert" className="mt-6 text-destructive">{error} <button onClick={load} className="pill-ghost">Retry</button></div> : projects === null ? (
               <div className="mt-10 text-muted-foreground text-sm text-center">Loading…</div>
             ) : projects.length > 0 ? (
               <>
@@ -45,10 +50,10 @@ export function HomePage() {
                   <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
                     <circle cx="7" cy="7" r="5"/><path d="M7 4v3l2 1" strokeLinecap="round"/>
                   </svg>
-                  Last opened
+                  Your projects
                 </div>
                 <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {projects.map((p) => <ProjectTile key={p.id} project={p} />)}
+                  {filtered?.map((p) => <ProjectTile key={p.id} project={p} />)}
                 </ul>
               </>
             ) : null}
@@ -59,7 +64,7 @@ export function HomePage() {
   );
 }
 
-function Sidebar({ projects }: { projects: Project[] | null }) {
+function Sidebar({ projects, query, onQuery }: { projects: Project[] | null; query: string; onQuery: (value: string) => void }) {
   return (
     <aside className="hidden lg:flex flex-col gap-2 border-r border-border min-h-0 px-3 py-4">
       <div className="px-2 flex items-center justify-between mb-1">
@@ -71,6 +76,9 @@ function Sidebar({ projects }: { projects: Project[] | null }) {
       <div className="relative px-2">
         <svg className="absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden><circle cx="6" cy="6" r="4"/><path d="m9 9 3 3" strokeLinecap="round"/></svg>
         <input
+          value={query}
+          onChange={(event) => onQuery(event.target.value)}
+          aria-label="Search projects"
           placeholder="Search"
           dir="auto"
           className="w-full bg-transparent border border-transparent hover:border-border focus:border-border rounded-md py-1.5 pl-7 pr-2 text-[13px] text-foreground placeholder:text-muted-foreground outline-none transition"

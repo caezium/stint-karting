@@ -1,3 +1,5 @@
+import { VideoAttachment } from "../components/VideoAttachment";
+import { preference, savePreference } from "../lib/preferences";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../lib/api";
@@ -32,6 +34,7 @@ export function ClipPage() {
   const [currentTime, setCurrentTime] = useState(0);
   const [videoDuration, setVideoDuration] = useState(0);
   const [composerOpen, setComposerOpen] = useState(false);
+  const [focusRequest, setFocusRequest] = useState(0);
   const [composerT, setComposerT] = useState<number | null>(null);
   const [showExport, setShowExport] = useState(false);
   const [filter, setFilter] = useState<Filter>("all");
@@ -41,11 +44,12 @@ export function ClipPage() {
   const [tab, setTab] = useState<RailTab>("notes");
   const [referenceLapId, setReferenceLapId] = useState<string | null>(null);
 
+  const revision = useRef(0);
   const playerRef = useRef<PlayerHandle>(null);
   const tokenFromQuery = new URLSearchParams(location.search).get("t");
 
   // One telemetry parse, shared by the data panel and the track map.
-  const { parsed, loading: telemetryLoading } = useTelemetry(clip);
+  const { parsed, loading: telemetryLoading, error: telemetryError } = useTelemetry(clip);
 
   // Laps arrive in data time; everything downstream wants video time.
   const videoLaps = useMemo(
@@ -53,70 +57,53 @@ export function ClipPage() {
     [laps, clip?.data?.syncOffsetSeconds],
   );
 
+  const applySnapshot = useCallback((snapshot: Awaited<ReturnType<typeof api.getClipWorkspace>>) => {
+    setClip(snapshot.clip); setProject(snapshot.project); setRole(snapshot.role); setActorId(snapshot.actorId);
+    setComments(snapshot.comments); setLaps(snapshot.laps); setChapters(snapshot.chapters);
+    const name = snapshot.role === "owner" ? "Owner" : preference(`guestName:${snapshot.project.id}`);
+    setMyName(name ?? ""); setNeedsGuestName(!name); setError(null);
+  }, []);
+
   useEffect(() => {
-    let cancel = false;
-    (async () => {
-      try {
-        const clipRes = await api.getClip(id, tokenFromQuery);
-        if (cancel) return;
-        setClip(clipRes.clip);
-        const projRes = await api.getProject(clipRes.clip.projectId);
-        if (cancel) return;
-        setProject(projRes.project);
-        setRole(projRes.role);
-        setActorId(projRes.actorId);
-        if (projRes.role === "owner") setMyName("Owner");
-        else {
-          const stored = localStorage.getItem(`guestName:${projRes.project.id}`);
-          if (stored) setMyName(stored);
-          else setNeedsGuestName(true);
-        }
-        const [c, l, ch] = await Promise.all([
-          api.listComments(id),
-          api.listLaps(id),
-          api.listChapters(id),
-        ]);
-        if (cancel) return;
-        setComments(c.comments);
-        setLaps(l.laps);
-        setChapters(ch.chapters);
-      } catch (e) {
-        setError((e as Error).message);
-      }
-    })();
-    return () => { cancel = true; };
-  }, [id, tokenFromQuery]);
+    const controller = new AbortController();
+    api.getClipWorkspace(id, tokenFromQuery, controller.signal).then(applySnapshot).catch((error: unknown) => {
+      if (!controller.signal.aborted) setError(error instanceof Error ? error.message : "Couldn't open clip");
+    });
+    return () => controller.abort();
+  }, [id, tokenFromQuery, applySnapshot]);
 
   useEffect(() => {
     if (!project || !role) return;
-    return connectWs(
-      project.id,
-      {
-        name: myName || (role === "owner" ? "Owner" : "Guest"),
+    const controller = new AbortController();
+    const refresh = async () => {
+      try {
+        while (!controller.signal.aborted) {
+          const version = revision.current;
+          const snapshot = await api.getClipWorkspace(id, null, controller.signal);
+          if (controller.signal.aborted) return;
+          if (version !== revision.current) continue;
+          applySnapshot(snapshot); return;
+        }
+      } catch (error) { if (!controller.signal.aborted) setError(error instanceof Error ? error.message : "Couldn't refresh clip"); }
+    };
+    const close = connectWs(project.id, { name: myName || (role === "owner" ? "Owner" : "Guest") }, {
+      onOpen: () => { void refresh(); },
+      onEvent: (e) => {
+        if (e.type === "presence") { setPresence(e.users); return; }
+        revision.current++;
+        if ((e.type === "comment.created" || e.type === "comment.updated") && e.comment.clipId === id) {
+          setComments((rows) => [...rows.filter((row) => row.id !== e.comment.id), e.comment]);
+        } else if (e.type === "comment.deleted" && e.clipId === id) {
+          setComments((rows) => rows.filter((row) => row.id !== e.id && row.parentCommentId !== e.id));
+        } else if (e.type === "clip.updated" && e.clip.id === id) setClip(e.clip);
+        else if (e.type === "laps.changed" && e.clipId === id) setLaps(e.laps);
+        else if (e.type === "chapters.changed" && e.clipId === id) setChapters(e.chapters);
+        else if (e.type === "project.updated") setProject((previous) => previous ? { ...previous, ...e.project } : previous);
+        else if (e.type === "clip.deleted" && e.id === id) nav(`/p/${project.id}`);
       },
-      {
-        onEvent: (e) => {
-          if (e.type === "comment.created" && e.comment.clipId === id) {
-            setComments((arr) => (arr.some((x) => x.id === e.comment.id) ? arr : [...arr, e.comment]));
-          } else if (e.type === "comment.updated" && e.comment.clipId === id) {
-            setComments((arr) => arr.map((x) => (x.id === e.comment.id ? e.comment : x)));
-          } else if (e.type === "comment.deleted" && e.clipId === id) {
-            setComments((arr) => arr.filter((x) => x.id !== e.id));
-          } else if (e.type === "clip.updated" && e.clip.id === id) {
-            setClip(e.clip);
-          } else if (e.type === "laps.changed" && e.clipId === id) {
-            setLaps(e.laps);
-          } else if (e.type === "chapters.changed" && e.clipId === id) {
-            setChapters(e.chapters);
-          } else if (e.type === "clip.deleted" && e.id === id) {
-            nav(`/p/${project.id}`);
-          } else if (e.type === "presence") {
-            setPresence(e.users);
-          }
-        },
-      },
-    );
-  }, [id, project, role, myName, nav]);
+    });
+    return () => { controller.abort(); close(); };
+  }, [id, project?.id, role, myName, nav, applySnapshot]);
 
   const onSeek = useCallback((t: number) => playerRef.current?.seek(t), []);
 
@@ -135,7 +122,7 @@ export function ClipPage() {
 
   const markLap = useCallback(async () => {
     try {
-      const r = await api.markLap(id, currentTime);
+      const r = await api.markLap(id, playerRef.current?.el?.currentTime ?? currentTime);
       setLaps(r.laps);
       setTab("laps");
     } catch (e) {
@@ -203,9 +190,17 @@ export function ClipPage() {
     }
   }, [id]);
 
+  const beginNote = useCallback((at?: number) => {
+    const time = at ?? playerRef.current?.el?.currentTime ?? currentTime;
+    playerRef.current?.el?.pause();
+    setTab("notes"); setComposerT(time); setComposerOpen(true); setFocusRequest((value) => value + 1);
+  }, [currentTime]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
       const t = e.target as HTMLElement | null;
+      if (t?.closest("button, a, select")) return;
       if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || (t?.isContentEditable ?? false)) return;
       if (composerOpen) {
         if (e.key === "Escape") setComposerOpen(false);
@@ -216,8 +211,7 @@ export function ClipPage() {
       else if (e.key === "ArrowRight") { e.preventDefault(); playerRef.current?.seek(currentTime + 5); }
       else if (e.key === "n" || e.key === "N") {
         e.preventDefault();
-        setComposerT(currentTime);
-        setComposerOpen(true);
+        beginNote();
       }
       // L marks a lap here — the Ctrl+L of LapInsight, minus the modifier since
       // the browser owns Ctrl+L (the address bar).
@@ -239,25 +233,26 @@ export function ClipPage() {
       // , and . step a frame, matching every NLE.
       else if (e.key === ",") {
         e.preventDefault();
-        playerRef.current?.seek(Math.max(0, currentTime - 1 / 30));
+        if (clip?.videoFrameRate) { playerRef.current?.el?.pause(); playerRef.current?.seek(Math.max(0, (playerRef.current?.el?.currentTime ?? currentTime) - clip.videoFrameRate.denominator / clip.videoFrameRate.numerator)); }
       } else if (e.key === ".") {
         e.preventDefault();
-        playerRef.current?.seek(currentTime + 1 / 30);
+        if (clip?.videoFrameRate) { playerRef.current?.el?.pause(); playerRef.current?.seek((playerRef.current?.el?.currentTime ?? currentTime) + clip.videoFrameRate.denominator / clip.videoFrameRate.numerator); }
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [composerOpen, currentTime, role, markLap, videoLaps]);
+  }, [composerOpen, currentTime, role, markLap, videoLaps, beginNote, clip?.videoFrameRate]);
 
   const onGuestName = (name: string) => {
     if (!project) return;
-    localStorage.setItem(`guestName:${project.id}`, name);
+    savePreference(`guestName:${project.id}`, name);
     setMyName(name);
     setNeedsGuestName(false);
   };
 
   const postComment = async (body: string, t: number | null, parentCommentId: string | null = null) => {
     const r = await api.createComment(id, { t, body, authorName: myName, parentCommentId });
+    revision.current++;
     setComments((rows) => [...rows.filter((c) => c.id !== r.comment.id), r.comment]);
   };
   const postVoiceComment = async (
@@ -266,6 +261,7 @@ export function ClipPage() {
     voice: { blob: Blob; mime: string; durationMs: number; peaks: number[]; transcript?: string },
   ) => {
     const r = await api.createVoiceComment(id, { t, body, authorName: myName }, voice.blob, voice.durationMs / 1000, voice.peaks, voice.transcript);
+    revision.current++;
     setComments((rows) => [...rows.filter((c) => c.id !== r.comment.id), r.comment]);
   };
   const updateComment = async (
@@ -273,10 +269,12 @@ export function ClipPage() {
     patch: { body?: string; resolved?: boolean; statusTag?: "done" | "important" | null },
   ) => {
     const r = await api.updateComment(id, commentId, patch);
+    revision.current++;
     setComments((rows) => rows.map((c) => c.id === r.comment.id ? r.comment : c));
   };
   const deleteComment = async (commentId: string) => {
     const r = await api.deleteComment(id, commentId);
+    revision.current++;
     setComments((rows) => rows.filter((c) => !r.deletedIds.includes(c.id)));
   };
 
@@ -300,7 +298,7 @@ export function ClipPage() {
   }
   if (needsGuestName) return <GuestJoin onSubmit={onGuestName} />;
 
-  const videoUrl = clip.videoFilename ? api.clipVideoUrl(clip.id) : null;
+  const videoUrl = clip.videoAvailable ? `${api.clipVideoUrl(clip.id)}?v=${clip.videoFilename}` : null;
   const shareUrl = project.shareToken ? `${location.origin}/p/${project.id}?t=${project.shareToken}` : "";
 
   return (
@@ -351,19 +349,19 @@ export function ClipPage() {
         {/* Left column: stacked player (rounded) + data panel beneath */}
         <div className="flex flex-col min-h-0 min-w-0 gap-2">
         <div className="relative flex-1 min-h-0 rounded-xl overflow-hidden bg-black">
+          {role === "owner" && <VideoAttachment clip={clip} onUpdated={setClip} onError={setError} />}
+          {!clip.videoAvailable && clip.videoFilename && <div className="absolute bottom-3 left-3 z-30 text-sm text-warning">The saved video file is missing. Your annotations are still here.</div>}
           <Player
             ref={playerRef}
             src={videoUrl}
+            frameRate={clip.videoFrameRate}
             comments={comments}
             laps={videoLaps}
             chapters={chapters}
             onTimeUpdate={setCurrentTime}
             onLoadedMetadata={setVideoDuration}
             onError={(m) => setError(m)}
-            onAddComment={(at) => {
-              setComposerT(at);
-              setComposerOpen(true);
-            }}
+            onAddComment={beginNote}
           />
         </div>
         {/* Data panel — collapsible, sits below the player */}
@@ -413,6 +411,8 @@ export function ClipPage() {
                   <CommentComposer
                     t={composerOpen && composerT !== null ? composerT : currentTime}
                     myName={myName}
+                    focusRequest={focusRequest}
+                    onCancel={() => setComposerOpen(false)}
                     alwaysOn
                     onSubmit={async (body, atT) => {
                       await postComment(body, atT);
@@ -459,9 +459,9 @@ export function ClipPage() {
       </div>
 
       {showExport && <ExportDialog clipId={clip.id} onClose={() => setShowExport(false)} />}
-      {error && clip && (
+      {(error || telemetryError) && clip && (
         <div className="fixed bottom-4 right-4 z-50 surface px-3 py-2 text-sm text-destructive flex items-center gap-3 anim-fade">
-          <span>{error}</span>
+          <span role="alert">{error || telemetryError}</span>
           <button onClick={() => setError(null)} className="text-muted-foreground hover:text-foreground">✕</button>
         </div>
       )}

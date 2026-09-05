@@ -230,13 +230,16 @@ function CommentThread({
 }) {
   const [replyOpen, setReplyOpen] = useState(false);
   const [replyText, setReplyText] = useState("");
+  const [replyError, setReplyError] = useState<string | null>(null);
+  const [replyBusy, setReplyBusy] = useState(false);
 
   const submitReply = async () => {
     const t = replyText.trim();
-    if (!t) return;
-    await onReply(t);
-    setReplyText("");
-    setReplyOpen(false);
+    if (!t || replyBusy) return;
+    setReplyBusy(true); setReplyError(null);
+    try { await onReply(t); setReplyText(""); setReplyOpen(false); }
+    catch (error) { setReplyError(error instanceof Error ? error.message : "Couldn't post reply"); }
+    finally { setReplyBusy(false); }
   };
 
   return (
@@ -272,6 +275,7 @@ function CommentThread({
         </div>
       )}
 
+      {replyError && <p role="alert" className="text-xs text-destructive">{replyError}</p>}
       {/* Reply affordance — hidden until hover */}
       <div className="pl-[38px]">
         {!replyOpen ? (
@@ -323,12 +327,17 @@ function CommentRow({
   onDelete: (id: string) => Promise<void>;
 }) {
   const isMine = canEdit(comment);
+  const [error, setError] = useState<string | null>(null);
+  const run = async (action: () => Promise<void>) => {
+    setError(null);
+    try { await action(); } catch (error) { setError(error instanceof Error ? error.message : "Couldn't update comment"); }
+  };
 
   const cycleStatus = () => {
     const order: Array<"done" | "important" | null> = [null, "important", "done"];
     const idx = order.indexOf(comment.statusTag);
     const next = order[(idx + 1) % order.length] ?? null;
-    void onUpdate(comment.id, { statusTag: next });
+    void run(() => onUpdate(comment.id, { statusTag: next }));
   };
 
   return (
@@ -356,7 +365,7 @@ function CommentRow({
             )}
             {!isReply && (
               <button
-                onClick={() => onUpdate(comment.id, { resolved: !comment.resolved })}
+                onClick={() => void run(() => onUpdate(comment.id, { resolved: !comment.resolved }))}
                 className={`text-[11px] px-2 py-0.5 rounded-full transition ${
                   comment.resolved ? "chip chip-done" : "text-muted-foreground hover:text-foreground hover:bg-foreground/8"
                 }`}
@@ -365,9 +374,10 @@ function CommentRow({
                 {comment.resolved ? "Resolved ✓" : "Resolve"}
               </button>
             )}
+            {isMine && <button className="text-xs text-muted-foreground hover:text-foreground" onClick={() => { const body = prompt("Edit feedback", comment.body); if (body !== null) void run(() => onUpdate(comment.id, { body })); }}>Edit</button>}
             {isMine && (
               <button
-                onClick={async () => { if (confirm("Delete this comment?")) await onDelete(comment.id); }}
+                onClick={() => { if (confirm("Delete this comment?")) void run(() => onDelete(comment.id)); }}
                 className="w-6 h-6 flex items-center justify-center text-muted-foreground hover:text-destructive rounded-full hover:bg-foreground/8 transition"
                 title="Delete"
               >✕</button>
@@ -375,11 +385,13 @@ function CommentRow({
           </div>
         </div>
 
+        {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
         {/* Voice playback (if any) */}
         {comment.audio && (
           <div className="mt-1.5">
             <VoicePlayback
-              src={api.commentAudioUrl(comment.clipId, comment.id)}
+              key={comment.audio.filename}
+              src={`${api.commentAudioUrl(comment.clipId, comment.id)}?v=${comment.audio.filename}`}
               initialPeaks={comment.audio.peaks}
               initialDuration={comment.audio.duration}
             />

@@ -28,7 +28,7 @@ export function GuestJoin({ onSubmit }: { onSubmit: (name: string) => void }) {
           </button>
         </form>
         <p className="text-[11px] text-muted-foreground mt-6">
-          Your name shows next to comments you post. Nothing else is stored.
+          Your name appears on comments. This browser remembers your name and guest access.
         </p>
       </div>
     </div>
