@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { openAsBlob } from "node:fs";
-import { readFile, writeFile, rename, mkdir, stat, open, unlink } from "node:fs/promises";
+import { readFile, writeFile, rename, mkdir, stat, unlink, rmdir } from "node:fs/promises";
 import { createHash, randomBytes } from "node:crypto";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,18 +28,15 @@ async function main() {
   await mkdir(stateDir, { recursive: true, mode: 0o700 });
   const statePath = join(stateDir, createHash("sha256").update(manifestPath).digest("hex") + ".json");
   const lockPath = statePath + ".lock";
-  let lock;
-  try { lock = await open(lockPath, "wx", 0o600); }
+  try { await mkdir(lockPath, { mode: 0o700 }); }
   catch (error) {
     if (error.code !== "EEXIST") throw error;
-    const pid = Number(await readFile(lockPath, "utf8"));
-    if (!Number.isSafeInteger(pid) || pid < 1) throw new Error(`Invalid import lock: ${lockPath}`);
-    let active = true;
-    try { process.kill(pid, 0); } catch (error) { if (error.code === "ESRCH") active = false; }
-    if (active) throw new Error(`An import may still be active. Check the process recorded in ${lockPath}`);
-    await unlink(lockPath); lock = await open(lockPath, "wx", 0o600);
+    throw new Error(`Import lock exists: ${lockPath}\nCheck the recorded process before removing a stale lock directory, then rerun. Never remove a live import's lock.`);
   }
-  await lock.writeFile(String(process.pid));
+  // No automatic stale-lock deletion: two reclaimers can otherwise both enter.
+  // A unique owner entry also prevents old cleanup from removing a newer lock.
+  const ownerPath = join(lockPath, `${process.pid}-${token(16)}.json`);
+  await writeFile(ownerPath, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }), { flag: "wx", mode: 0o600 });
   try {
     let state;
     try { state = JSON.parse(await readFile(statePath, "utf8")); }
@@ -88,6 +85,9 @@ async function main() {
       }
     }
     console.log(`Project: ${new URL(`/p/${state.projectId}`, base)}\nProgress: ${statePath}\nRestore browser ownership with: npm run access -- ${state.projectId}`);
-  } finally { await lock.close(); await unlink(lockPath); }
+  } finally {
+    try { await unlink(ownerPath); await rmdir(lockPath); }
+    catch (error) { if (error.code !== "ENOENT" && error.code !== "ENOTEMPTY") throw error; }
+  }
 }
 main().catch((error) => { console.error(error.message); process.exitCode = 1; });

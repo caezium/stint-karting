@@ -83,5 +83,8 @@ test("lap mutations preserve manual crossings, interval order and video position
     const reset = await (await upload("Time,Lap,Speed\n0,0,10\n60,1,10\n90,0,10\n130,1,10\n170,2,10")).json();
     assert.equal(reset.laps.find((l: any) => l.startT === 60).lapTime, null);
     assert.equal(reset.laps.find((l: any) => l.isBest).startT, 130);
+    const shortReset = await (await upload("Time,Lap,Speed\n0,0,10\n60,1,10\n90,0,10\n90.1,1,10\n150,2,10\n210,3,10")).json();
+    assert.equal(shortReset.laps.find((l: any) => l.startT === 60).lapTime, null);
+    assert.equal(shortReset.laps.find((l: any) => l.startT === 60).isBest, false);
   } finally { await server.close(); }
 });

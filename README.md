@@ -114,7 +114,10 @@ manifest resumes its project and clips. Creation keys are saved before requests;
 completed attachment checkpoints include source size/mtime and the server filename.
 A missing video on disk is uploaded again, even if SQLite still records a filename.
 Clips need unique names within a manifest; keep those names and the manifest's path
-stable when resuming. Concurrent imports of the same manifest are refused. Large
+stable when resuming. Concurrent imports of the same manifest are refused. If an
+import was forcibly killed, its lock directory remains: check the recorded PID,
+remove that directory only after confirming the process has stopped, then rerun.
+Locks are never reclaimed automatically by a competing importer. Large
 videos are streamed from disk instead of read into a single memory buffer.
 
 The default server is `http://127.0.0.1:4040`; set `STINT_URL` for another origin.

@@ -14,8 +14,8 @@ with share links, comments, voice notes, laps, chapters and editing exports.
 - [x] Guest identity, consistent HTTP/WebSocket authentication and resilient UI updates.
 - [x] One telemetry parser and one lap-boundary model, shared contracts and chart calculations.
 - [x] Recording/player/map lifetimes and complete error feedback.
-- [ ] Accurate exports, bounded XRK conversion, dependency updates and documentation.
-- [ ] Independent review, regression tests, browser verification and final saved changes.
+- [x] Accurate exports, bounded XRK conversion, dependency updates and documentation.
+- [x] Independent review, regression tests, browser verification and final saved changes.
 
 Existing-data findings: SQLite integrity passes, but historical foreign-key
 violations and fourteen missing video references predate this work. No historical
@@ -116,3 +116,23 @@ repair gives file storage, authorization, telemetry interpretation, lap policy,
 recording resources and live-state ordering explicit owners. Those are maintainable
 boundaries for this product; horizontal scaling and a hosted account system are
 outside the present design.
+
+
+## Final acceptance
+
+A clean archive of `c6817fe` installed from the official npm registry with `npm ci`,
+passed typechecks and production build, and passed all 11 then-existing Node test
+groups and all 12 browser scenarios. The last independent pass found three remaining
+cases: short reset blocks, unsafe competing stale-lock recovery, and an existing-store
+browser-test override. All three were fixed and covered. The final suite passes
+**12 Node test groups and 12 browser scenarios**, plus typechecks/build. Browser
+stores are freshly created and marked; teardown checks ownership. Import locks use
+an atomic directory and unique owner entry, and are never reclaimed automatically.
+
+The final review reported no other confirmed handoff blocker in its assigned
+browser, domain/export/converter, or administration/security scopes. The npm advisory
+check reported zero known vulnerabilities. All 17 historical workspaces with valid
+project associations loaded over HTTP from the migrated copy; the surviving video,
+telemetry chart and track map were visually inspected in Chromium. Original database
+values were compared again to the saved snapshot, and all backed-up media remained
+present with matching sizes. Original historical data were preserved.

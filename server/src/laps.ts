@@ -84,7 +84,9 @@ export function lapTime(l: DerivedLap): number | null {
 export function plausibleLaps(laps: DerivedLap[]): DerivedLap[] {
   return laps.filter((l) => {
     const dt = lapTime(l);
-    return dt === null || dt >= 1;
+    // A short reset/out block still carries the interruption boundary for the
+    // preceding lap. Dropping it would turn that partial lap into a timed lap.
+    return l.isOutLap || dt === null || dt >= 1;
   });
 }
 
