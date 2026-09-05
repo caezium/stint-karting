@@ -5,11 +5,11 @@ import { join } from "node:path";
 import { once } from "node:events";
 
 /** Every integration test gets a real server, real SQLite and an empty media store. */
-export async function startServer() {
+export async function startServer(env: Record<string, string> = {}) {
   const dataDir = await mkdtemp(join(tmpdir(), "stint-test-"));
   const child = spawn(process.execPath, ["--import", "tsx", "server/src/index.ts"], {
     cwd: new URL("..", import.meta.url),
-    env: { ...process.env, HOST: "127.0.0.1", PORT: "0", STINT_DATA_DIR: dataDir },
+    env: { ...process.env, HOST: "127.0.0.1", PORT: "0", STINT_DATA_DIR: dataDir, ...env },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let log = "";

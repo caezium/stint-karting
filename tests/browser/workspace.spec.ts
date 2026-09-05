@@ -111,10 +111,112 @@ test("a voice note saves and plays through the real browser and media endpoint",
   await expect(page.getByText("0:01", { exact: true }).first()).toBeVisible();
   await page.getByRole("button", { name: "Stop recording" }).click();
   await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expect(page.locator("audio")).toHaveCount(1);
-  await expect.poll(() => page.locator("audio").evaluate((audio: HTMLAudioElement) => audio.readyState)).toBeGreaterThan(0);
-  await page.locator("audio").evaluate(async (audio: HTMLAudioElement) => { await audio.play(); });
-  await expect.poll(() => page.locator("audio").evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0);
+  await expect(page.getByRole("listitem").locator("audio")).toHaveCount(1);
+  await expect.poll(() => page.getByRole("listitem").locator("audio").evaluate((audio: HTMLAudioElement) => audio.readyState)).toBeGreaterThan(0);
+  await page.getByRole("listitem").locator("audio").evaluate(async (audio: HTMLAudioElement) => { await audio.play(); });
+  await expect.poll(() => page.getByRole("listitem").locator("audio").evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0);
   const rows = (await (await page.request.get(`/api/clips/${clip.id}/comments`)).json()).comments;
   expect(rows).toHaveLength(1); expect(rows[0].audio.duration).toBeGreaterThan(0.5);
+});
+
+test("a cancelled stop completion cannot steal the next recording's microphone", async ({ page }) => {
+  const { project, clip } = await fixture(page.request);
+  await page.addInitScript(() => {
+    const add = MediaRecorder.prototype.addEventListener;
+    let first = true;
+    MediaRecorder.prototype.addEventListener = function(type: string, listener: any, options?: any) {
+      if (type === "stop" && first) {
+        first = false;
+        return add.call(this, type, (event: Event) => { (window as any).releaseOldStop = () => listener.call(this, event); }, options);
+      }
+      return add.call(this, type, listener, options);
+    };
+  });
+  await page.goto(`/c/${clip.id}`);
+  await page.getByRole("button", { name: /Record Feedback/ }).click();
+  await page.getByRole("button", { name: "Stop recording" }).click();
+  await expect.poll(() => page.evaluate(() => typeof (window as any).releaseOldStop)).toBe("function");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.getByRole("button", { name: /Record Feedback/ }).click();
+  await expect(page.getByRole("button", { name: "Stop recording" })).toBeVisible();
+  await page.evaluate(() => (window as any).releaseOldStop());
+  await page.getByRole("link", { name: project.name, exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).recordings.flatMap((s: MediaStream) => s.getTracks()).every((t: MediaStreamTrack) => t.readyState === "ended"))).toBe(true);
+});
+test("telemetry upload and removal reconcile laps without a live socket", async ({ page }) => {
+  const { clip } = await fixture(page.request);
+  await page.routeWebSocket(/\/ws\//, (socket) => socket.close());
+  await page.goto(`/c/${clip.id}`);
+  await page.getByRole("button", { name: "LAPS", exact: true }).click();
+  await expect(page.getByText("No laps yet.")).toBeVisible();
+  await page.locator('input[type="file"][accept*="csv"]').setInputFiles({ name: "laps.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+  await expect(page.locator('[title^="Jump to lap"]')).toHaveCount(4);
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.getByTitle("Remove telemetry", { exact: true }).click();
+  await expect(page.getByText("No laps yet.")).toBeVisible();
+  await expect(page.locator('[title^="Jump to lap"]')).toHaveCount(0);
+});
+test("an older project refresh cannot restore a clip deleted while its response was delayed", async ({ page }) => {
+  const { project, clip } = await fixture(page.request);
+  let calls = 0, held = false;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(`**/api/projects/${project.id}/clips`, async (route) => {
+    if (route.request().method() !== "GET" || ++calls !== 2) return route.continue();
+    const response = await route.fetch(); held = true;
+    await gate;
+    await route.fulfill({ response });
+  });
+  await page.goto(`/p/${project.id}`);
+  await expect.poll(() => held).toBe(true);
+  await page.request.delete(`/api/clips/${clip.id}`);
+  await expect(page.getByText(clip.name, { exact: true })).toHaveCount(0);
+  release();
+  await expect.poll(() => calls).toBeGreaterThan(2);
+  await expect(page.getByText(clip.name, { exact: true })).toHaveCount(0);
+});
+test("a delayed comment acknowledgement cannot resurrect a subsequently deleted comment", async ({ page }) => {
+  const { clip } = await fixture(page.request);
+  let commentId = "";
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(`**/api/clips/${clip.id}/comments`, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const response = await route.fetch(); commentId = (await response.json()).comment.id;
+    await gate; await route.fulfill({ response });
+  });
+  await page.goto(`/c/${clip.id}`);
+  await page.getByRole("button", { name: /start typing/ }).click();
+  await page.locator("textarea").fill("Deleted before acknowledgement");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect.poll(() => commentId).not.toBe("");
+  await expect(page.getByRole("listitem").filter({ hasText: "Deleted before acknowledgement" })).toBeVisible();
+  await page.request.delete(`/api/clips/${clip.id}/comments/${commentId}`);
+  await expect(page.getByRole("listitem").filter({ hasText: "Deleted before acknowledgement" })).toHaveCount(0);
+  release();
+  await expect(page.getByRole("button", { name: /start typing/ })).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: "Deleted before acknowledgement" })).toHaveCount(0);
+});
+test("guests can keep working when local preference storage rejects writes", async ({ page }) => {
+  const { project, clip } = await fixture(page.request);
+  await page.context().clearCookies();
+  await page.addInitScript(() => { Storage.prototype.setItem = () => { throw new Error("Storage full"); }; });
+  await page.goto(`/c/${clip.id}?t=${project.shareToken}`);
+  await page.getByPlaceholder("What's your name?").fill("Session guest");
+  await page.getByRole("button", { name: "Join session" }).click();
+  await page.getByRole("button", { name: /start typing/ }).click();
+  await page.locator("textarea").fill("Storage is optional");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByText("Storage is optional", { exact: false }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Join session" })).toHaveCount(0);
+});
+
+test("owner recovery restores the browser cookie and removes the secret fragment", async ({ page }) => {
+  const { project, ownerKey } = await (await page.request.post("/api/projects", { data: { name: "Recovered owner" } })).json();
+  await page.context().clearCookies();
+  await page.goto(`/restore/${project.id}#key=${ownerKey}`);
+  await expect(page).toHaveURL(`/p/${project.id}`);
+  await expect(page.getByText(project.name, { exact: true }).first()).toBeVisible();
+  expect((await (await page.request.get(`/api/projects/${project.id}`)).json()).role).toBe("owner");
+  expect((await page.context().cookies()).find((cookie) => cookie.name === `owner_${project.id}`)?.httpOnly).toBe(true);
 });

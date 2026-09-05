@@ -17,7 +17,10 @@ server/data/thumbs/*
 server/data/audio/*
 server/data/telemetry/*
 server/data/uploads/*
+server/data/imports/
 !server/data/audio/.gitkeep
 !server/data/telemetry/.gitkeep
 test-results/
 playwright-report/
+.venv/
+__pycache__/

@@ -1,3 +1,4 @@
+import { classifyLaps } from "./laps.js";
 // Wire-format mappers. Hide internal DB column names from the API surface.
 
 import type { ProjectRow, ClipRow, CommentRow, LapRow, ChapterRow } from "./db.js";
@@ -68,51 +69,11 @@ export function wireClip(c: ClipRow): Clip {
  * Being *slower* than the median is never suspicious; that's just traffic.
  */
 export function wireLaps(rows: LapRow[]): Lap[] {
-  const sorted = [...rows].sort((a, b) => a.start_t - b.start_t);
-  const timeOf = (l: LapRow) => (l.end_t === null ? null : l.end_t - l.start_t);
-
-  // Median over completed, non-out laps.
-  const times = sorted
-    .filter((l) => !l.is_out_lap)
-    .map(timeOf)
-    .filter((x): x is number => x !== null && Number.isFinite(x) && x > 0)
-    .sort((a, b) => a - b);
-  const median = times.length > 0 ? (times[Math.floor((times.length - 1) / 2)]! + times[Math.floor(times.length / 2)]!) / 2 : null;
-  const floor = median === null ? null : median * 0.85;
-
-  const suspicious = (l: LapRow, i: number): boolean => {
-    if (l.is_out_lap) return false; // the out lap is already tagged as such
-    const dt = timeOf(l);
-    // Needs at least a few laps before a median means anything.
-    if (dt === null || floor === null || times.length < 4) return false;
-    return dt < floor;
-  };
-
-  const eligible = sorted
-    .map((l, i) => (l.is_out_lap || suspicious(l, i) ? null : timeOf(l)))
-    .filter((x): x is number => x !== null && Number.isFinite(x) && x > 0);
-  const best = eligible.length > 0 ? Math.min(...eligible) : null;
-
-  return sorted.map((l, i) => {
-    const dt = timeOf(l);
-    const sus = suspicious(l, i);
-    return {
-      id: l.id,
-      clipId: l.clip_id,
-      lapNumber: l.lap_number,
-      /** Data time — add the clip's syncOffsetSeconds to land on video time. */
-      startT: l.start_t,
-      endT: l.end_t,
-      lapTime: dt,
-      source: l.source as "telemetry" | "manual",
-      /** Logging began mid-lap; the elapsed time is real but isn't a lap time. */
-      isOutLap: l.is_out_lap === 1,
-      /** Far quicker than the median — almost certainly a beacon/counter fault. */
-      isSuspicious: sus,
-      isBest: !l.is_out_lap && !sus && best !== null && dt !== null && dt === best,
-      createdAt: l.created_at,
-    };
-  });
+  return classifyLaps(rows.map((lap) => ({
+    id: lap.id, clipId: lap.clip_id, lapNumber: lap.lap_number,
+    startT: lap.start_t, endT: lap.end_t, source: lap.source as "telemetry" | "manual",
+    isOutLap: lap.is_out_lap === 1, createdAt: lap.created_at,
+  })));
 }
 
 export function wireChapter(c: ChapterRow): Chapter {

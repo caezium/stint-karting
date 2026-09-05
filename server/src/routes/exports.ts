@@ -1,3 +1,8 @@
+import { pathToFileURL } from "node:url";
+import { filePath } from "../files.js";
+import { probeVideo } from "../probe.js";
+import { HttpError } from "../http.js";
+import { framesAt, frameTime, timecode, markersXml, xmlText as esc, csvCell, type Marker } from "../exports.js";
 import { Router } from "express";
 import { db, type CommentRow, type LapRow, type ChapterRow, type ClipRow } from "../db.js";
 import { authClip, requireAuth } from "../auth.js";
@@ -21,7 +26,7 @@ function fmtLap(s: number | null): string {
  * A cut of a race weekend wants the lap boundaries as much as the notes — you
  * scrub to "lap 9" in Resolve, not to "07:11".
  */
-type Marker = { t: number; name: string; body: string; kind: "Comment" | "Lap" | "Chapter" };
+
 
 function lapMarkers(clip: ClipRow): Marker[] {
   const rows = db
@@ -73,18 +78,8 @@ function wantsStructure(q: unknown): boolean {
 function onVideo(markers: Marker[], clip: ClipRow): Marker[] {
   const dur = clip.video_duration_seconds;
   return markers.filter(
-    (m) => Number.isFinite(m.t) && m.t >= 0 && (dur === null || dur <= 0 || m.t <= dur),
+    (m) => Number.isFinite(m.t) && m.t >= 0 && (dur === null || dur <= 0 || m.t < dur),
   );
-}
-
-function fmtTimecode(s: number, fps = 30): string {
-  if (!Number.isFinite(s) || s < 0) return "00:00:00:00";
-  const total = Math.round(s * fps);
-  const h = Math.floor(total / (3600 * fps));
-  const m = Math.floor((total / (60 * fps)) % 60);
-  const sec = Math.floor((total / fps) % 60);
-  const f = total % fps;
-  return [h, m, sec, f].map((n) => String(n).padStart(2, "0")).join(":");
 }
 
 function fmtTimeShort(s: number): string {
@@ -109,48 +104,46 @@ function loadComments(clipId: string, includeResolved: boolean): CommentRow[] {
   return includeResolved ? rows : rows.filter((r) => r.resolved === 0);
 }
 
-// FCPXML 1.13 with chapter markers per comment. Premiere/Resolve also import FCPXML.
-exportsRouter.get("/:id/markers.fcpxml", authClip, requireAuth, (req, res) => {
+function commentText(comment: CommentRow): string {
+  return [comment.body, comment.transcript && comment.transcript !== comment.body ? `Transcript: ${comment.transcript}` : "", comment.audio_filename ? `[Voice note: ${(comment.audio_duration_seconds ?? 0).toFixed(1)}s]` : ""].filter(Boolean).join("\n");
+}
+function markersFor(clip: ClipRow, includeResolved: boolean, structure: boolean): Marker[] {
+  const comments = loadComments(clip.id, includeResolved).filter((comment) => comment.t_seconds !== null);
+  const markers: Marker[] = comments.map((comment) => ({ t: comment.t_seconds!, name: comment.author_name, body: commentText(comment), kind: "Comment" }));
+  if (structure) markers.push(...lapMarkers(clip), ...chapterMarkers(clip));
+  return onVideo(markers, clip).sort((a, b) => a.t - b.t);
+}
+async function timing(clip: ClipRow) {
+  const metadata = clip.video_fps_num && clip.video_fps_den && clip.video_duration_seconds
+    ? { fpsNum: clip.video_fps_num, fpsDen: clip.video_fps_den, duration: clip.video_duration_seconds, width: clip.video_width, height: clip.video_height }
+    : clip.video_filename ? await probeVideo(filePath("video", clip.video_filename), clip.video_duration_seconds) : null;
+  if (!metadata?.fpsNum || !metadata.fpsDen || !metadata.duration) throw new HttpError(422, "Attach a readable video and install ffprobe before exporting frame markers. Text export is available without video.");
+  return { rate: { numerator: metadata.fpsNum, denominator: metadata.fpsDen }, duration: metadata.duration, width: metadata.width, height: metadata.height };
+}
+
+// FCPXML 1.10 uses an explicit original-media representation and rational times.
+exportsRouter.get("/:id/markers.fcpxml", authClip, requireAuth, async (req, res) => {
   const clip = req.clip!;
-  const includeResolved = req.query.include === "resolved";
-  const comments = loadComments(clip.id, includeResolved).filter((c) => c.t_seconds !== null);
-  const duration = clip.video_duration_seconds || 1;
-  const fps = 30;
-  const totalFrames = Math.max(1, Math.round(duration * fps));
-
-  const markers: Marker[] = comments.map((c) => ({
-    t: c.t_seconds || 0,
-    name: c.author_name,
-    body: c.body,
-    kind: "Comment" as const,
-  }));
-  if (wantsStructure(req.query.structure)) {
-    markers.push(...onVideo([...lapMarkers(clip), ...chapterMarkers(clip)], clip));
-  }
-  markers.sort((a, b) => a.t - b.t);
-
-  const markersXml = markers
-    .map((m) => {
-      const start = Math.max(0, Math.round(m.t * fps));
-      const value = esc(`${m.name}${m.body ? `: ${m.body}` : ""}`).slice(0, 200);
-      return `        <marker start="${start}/${fps}s" duration="1/${fps}s" value="${value}" note="${esc(m.body)}"/>`;
-    })
-    .join("\n");
-
+  const { rate, duration, width, height } = await timing(clip);
+  const frames = Math.max(1, Math.ceil(duration * rate.numerator / rate.denominator));
+  const markers = markersFor({ ...clip, video_duration_seconds: duration }, req.query.include === "resolved", wantsStructure(req.query.structure));
+  const source = req.auth!.role === "owner" ? pathToFileURL(filePath("video", clip.video_filename!)).href : encodeURIComponent(clip.video_filename!);
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE fcpxml>
-<fcpxml version="1.13">
+<fcpxml version="1.10">
   <resources>
-    <format id="r1" name="FFVideoFormat" frameDuration="1/${fps}s"/>
-    <asset id="a1" name="${esc(clip.name)}" duration="${totalFrames}/${fps}s" hasVideo="1" format="r1"/>
+    <format id="r1" frameDuration="${frameTime(1, rate)}"${width && height ? ` width="${width}" height="${height}"` : ""}/>
+    <asset id="a1" name="${esc(clip.name)}" start="0s" duration="${frameTime(frames, rate)}" hasVideo="1" format="r1">
+      <media-rep kind="original-media" src="${esc(source)}"/>
+    </asset>
   </resources>
   <library>
     <event name="${esc(clip.name)}">
       <project name="${esc(clip.name)}">
-        <sequence format="r1" duration="${totalFrames}/${fps}s">
+        <sequence format="r1" duration="${frameTime(frames, rate)}" tcStart="0s" tcFormat="NDF">
           <spine>
-            <asset-clip ref="a1" offset="0s" name="${esc(clip.name)}" duration="${totalFrames}/${fps}s">
-${markersXml}
+            <asset-clip ref="a1" offset="0s" start="0s" name="${esc(clip.name)}" duration="${frameTime(frames, rate)}">
+${markersXml(markers, rate, frames)}
             </asset-clip>
           </spine>
         </sequence>
@@ -158,53 +151,21 @@ ${markersXml}
     </event>
   </library>
 </fcpxml>`;
-  res.setHeader("Content-Type", "application/xml; charset=utf-8");
-  res.setHeader("Content-Disposition", `attachment; filename="${slug(clip.name)}.fcpxml"`);
-  res.send(xml);
+  res.type("application/xml").attachment(`${slug(clip.name)}.fcpxml`).send(xml);
 });
-
-function esc(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
-
-// Premiere / Resolve marker CSV (tab-separated, the format Premiere imports from File > Import).
-exportsRouter.get("/:id/markers.csv", authClip, requireAuth, (req, res) => {
+exportsRouter.get("/:id/markers.csv", authClip, requireAuth, async (req, res) => {
   const clip = req.clip!;
-  const includeResolved = req.query.include === "resolved";
-  const comments = loadComments(clip.id, includeResolved).filter((c) => c.t_seconds !== null);
-  const markers: Marker[] = comments.map((c) => ({
-    t: c.t_seconds || 0,
-    name: c.author_name,
-    body: c.body,
-    kind: "Comment" as const,
-  }));
-  if (wantsStructure(req.query.structure)) {
-    markers.push(...onVideo([...lapMarkers(clip), ...chapterMarkers(clip)], clip));
+  const { rate, duration } = await timing(clip);
+  const markers = markersFor({ ...clip, video_duration_seconds: duration }, req.query.include === "resolved", wantsStructure(req.query.structure));
+  const frames = Math.ceil(duration * rate.numerator / rate.denominator);
+  const lines = ["Marker Name,Description,In,Out,Duration,Marker Type"];
+  for (const marker of markers) {
+    const frame = framesAt(marker.t, rate);
+    if (frame >= frames) continue;
+    lines.push([marker.name, marker.body, timecode(frame, rate), timecode(frame + 1, rate), "00:00:00:01", marker.kind].map(csvCell).join(","));
   }
-  markers.sort((a, b) => a.t - b.t);
-
-  const lines: string[] = ["Marker Name,Description,In,Out,Duration,Marker Type"];
-  for (const m of markers) {
-    const tc = fmtTimecode(Math.max(0, m.t));
-    const cells = [
-      m.name,
-      m.body.replace(/\n/g, " "),
-      tc,
-      tc,
-      "00:00:00:01",
-      m.kind,
-    ].map(csvCell);
-    lines.push(cells.join(","));
-  }
-  res.setHeader("Content-Type", "text/csv; charset=utf-8");
-  res.setHeader("Content-Disposition", `attachment; filename="${slug(clip.name)}.csv"`);
-  res.send(lines.join("\n"));
+  res.type("text/csv").attachment(`${slug(clip.name)}.csv`).send(lines.join("\n"));
 });
-
-function csvCell(s: string): string {
-  if (/[",\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
-  return s;
-}
 
 // Plain text dump (no resolved, threaded grouping).
 exportsRouter.get("/:id/comments.txt", authClip, requireAuth, (req, res) => {
@@ -248,11 +209,11 @@ exportsRouter.get("/:id/comments.txt", authClip, requireAuth, (req, res) => {
 
   for (const c of top) {
     const ts = c.t_seconds === null ? "    " : fmtTimeShort(c.t_seconds);
-    out.push(`[${ts}] ${c.author_name}${c.resolved ? " ✓" : ""}: ${c.body}`);
+    out.push(`[${ts}] ${c.author_name}${c.resolved ? " ✓" : ""}: ${commentText(c)}`);
     const replies = byParent.get(c.id) || [];
     for (const r of replies) {
       if (!includeResolved && r.resolved === 1) continue;
-      out.push(`        ↳ ${r.author_name}: ${r.body}`);
+      out.push(`        ↳ ${r.author_name}: ${commentText(r)}`);
     }
   }
   res.setHeader("Content-Type", "text/plain; charset=utf-8");

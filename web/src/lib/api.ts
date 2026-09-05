@@ -31,9 +31,10 @@ export const api = {
       headers: jsonHeaders,
       body: JSON.stringify(body),
     }),
-  getProject: (id: string, token?: string | null) =>
+  getProject: (id: string, token?: string | null, signal?: AbortSignal) =>
     req<{ project: Project; role: Role; actorId: string }>(
       `/api/projects/${id}${token ? `?t=${encodeURIComponent(token)}` : ""}`,
+      { signal },
     ),
   updateProject: (id: string, patch: Partial<Project>) =>
     req<{ project: Project }>(`/api/projects/${id}`, {
@@ -49,10 +50,11 @@ export const api = {
       headers: jsonHeaders,
       body: JSON.stringify({ token }),
     }),
+  restoreOwner: (id: string, ownerKey: string) => req<{ ok: true }>(`/api/projects/${id}/owner-claim`, { method: "POST", headers: jsonHeaders, body: JSON.stringify({ ownerKey }) }),
 
   // Clips
-  listClips: (projectId: string) =>
-    req<{ clips: Clip[] }>(`/api/projects/${projectId}/clips`),
+  listClips: (projectId: string, signal?: AbortSignal) =>
+    req<{ clips: Clip[] }>(`/api/projects/${projectId}/clips`, { signal }),
   createClip: (projectId: string, body: { name: string }) =>
     req<{ clip: Clip }>(`/api/projects/${projectId}/clips`, {
       method: "POST",
@@ -74,7 +76,7 @@ export const api = {
     const fd = new FormData();
     fd.append("data", file, file.name);
     // Use XHR to get progress events (fetch doesn't expose upload progress yet).
-    return new Promise<{ ok: true; clip: Clip }>((resolve, reject) => {
+    return new Promise<{ ok: true; clip: Clip; laps: Lap[] }>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open("POST", `/api/clips/${clipId}/data`);
       xhr.withCredentials = true;
@@ -103,6 +105,7 @@ export const api = {
       xhr.send(fd);
     });
   },
+  convertClipData: (id: string) => req<{ clip: Clip; laps: Lap[] }>(`/api/clips/${id}/data/convert`, { method: "POST" }),
   clipDataUrl: (clipId: string) => `/api/clips/${clipId}/data`,
   xrkStatus: () =>
     req<{ configured: boolean; python?: string; via?: string; reason?: string }>(
@@ -115,7 +118,7 @@ export const api = {
       body: JSON.stringify({ syncOffsetSeconds }),
     }),
   deleteClipData: (clipId: string) =>
-    req<{ ok: true; clip: Clip }>(`/api/clips/${clipId}/data`, { method: "DELETE" }),
+    req<{ ok: true; clip: Clip; laps: Lap[] }>(`/api/clips/${clipId}/data`, { method: "DELETE" }),
   uploadClipVideo: (
     id: string,
     file: File,

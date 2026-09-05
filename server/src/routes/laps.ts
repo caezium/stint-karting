@@ -1,7 +1,7 @@
 import { param } from "../http.js";
 import { Router } from "express";
 import { nanoid } from "nanoid";
-import { db, type LapRow, type ChapterRow, type ClipRow } from "../db.js";
+import { db, type ChapterRow, type ClipRow } from "../db.js";
 import { authClip, requireAuth, requireOwner } from "../auth.js";
 import { broadcast } from "../ws.js";
 import { wireLaps, wireChapter } from "../wire.js";

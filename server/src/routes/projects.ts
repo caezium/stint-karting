@@ -1,18 +1,26 @@
 import { clipFiles, queueRemoval, flushRemovals } from "../files.js";
-import { param } from "../http.js";
+import { param, HttpError } from "../http.js";
 import { Router } from "express";
 import { nanoid } from "nanoid";
 import { db, transaction, type ProjectRow, type ClipRow } from "../db.js";
 import { authProject, getProjectById, cookieOptions, establishGuest, requireAuth, requireOwner } from "../auth.js";
-import { broadcast } from "../ws.js";
+import { broadcast, closeProject } from "../ws.js";
 import { wireProject } from "../wire.js";
 import { cleanText, limitText } from "../text.js";
 
 export const projectsRouter = Router();
 
 projectsRouter.post("/", (req, res) => {
+  const importKey = req.get("Idempotency-Key");
+  if (importKey && !/^[\w-]{40}$/.test(importKey)) throw new HttpError(400, "Invalid creation key");
+  const existing = importKey ? db.prepare("SELECT * FROM projects WHERE owner_key = ?").get(importKey) as ProjectRow | undefined : undefined;
+  if (existing) {
+    res.cookie(`owner_${existing.id}`, existing.owner_key, cookieOptions(req.secure));
+    res.json({ project: wireProject(existing, "owner"), ownerKey: existing.owner_key, shareToken: existing.share_token });
+    return;
+  }
   const id = nanoid(10);
-  const ownerKey = nanoid(40);
+  const ownerKey = importKey ?? nanoid(40);
   const shareToken = nanoid(16);
   const raw = (req.body ?? {}) as Record<string, unknown>;
   const name = cleanText(raw.name, "Untitled project", 120);
@@ -28,6 +36,15 @@ projectsRouter.post("/", (req, res) => {
   res.cookie(`owner_${id}`, ownerKey, cookieOptions(req.secure));
   const proj = getProjectById(id)!;
   res.json({ project: wireProject(proj, "owner"), ownerKey, shareToken });
+});
+
+// Possession of the local database (or the creation key saved by the importer)
+// permits restoring the same browser capability, without exposing it in URLs.
+projectsRouter.post("/:id/owner-claim", (req, res) => {
+  const project = getProjectById(param(req, "id"));
+  if (!project || req.body?.ownerKey !== project.owner_key) throw new HttpError(403, "Invalid owner access key");
+  res.cookie(`owner_${project.id}`, project.owner_key, cookieOptions(req.secure));
+  res.json({ ok: true });
 });
 
 // List the projects this browser owns (owner_<id> cookie present and matching).
@@ -70,6 +87,7 @@ projectsRouter.delete("/:id", authProject, requireAuth, requireOwner, (req, res)
     db.prepare("DELETE FROM projects WHERE id = ?").run(req.auth!.project.id);
   });
   flushRemovals();
+  closeProject(req.auth!.project.id);
   res.json({ ok: true });
 });
 

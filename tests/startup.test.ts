@@ -12,6 +12,8 @@ test("server uses isolated data, handles bad JSON and refuses foreign browser or
     const foreign = await fetch(server.url + "/api/projects", { method: "POST", headers: { origin: "https://foreign.example" } });
     assert.equal(foreign.status, 403);
     assert.equal(foreign.headers.get("access-control-allow-origin"), null);
+    const rebound = await fetch(server.url + "/api/projects", { method: "POST", headers: { host: "rebound.example", origin: "http://rebound.example" } });
+    assert.equal(rebound.status, 403);
     const bad = await fetch(server.url + "/api/projects", { method: "POST", headers: { "content-type": "application/json" }, body: "{" });
     assert.equal(bad.status, 400);
     assert.match((await bad.json()).error, /request body/i);

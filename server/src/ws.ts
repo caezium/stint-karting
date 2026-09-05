@@ -26,6 +26,11 @@ export function broadcast(projectId: string, payload: ServerEvent) {
   }
 }
 
+export function closeProject(projectId: string) {
+  broadcast(projectId, { type: "project.deleted", id: projectId });
+  for (const client of clients.get(projectId) ?? []) client.ws.close(1008, "Project deleted");
+}
+
 function sendPresence(projectId: string) {
   const set = clients.get(projectId);
   if (!set) return;
@@ -51,7 +56,7 @@ function parseUrl(reqUrl: string | undefined) {
 let _id = 0;
 
 export function attachWsServer(server: HttpServer) {
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
   server.on("upgrade", (req: IncomingMessage, socket, head) => {
     const parsed = parseUrl(req.url);
     if (!parsed) {

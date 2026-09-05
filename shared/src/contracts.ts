@@ -122,6 +122,7 @@ export type ServerEvent =
   | { type: "comment.created" | "comment.updated"; comment: Comment }
   | { type: "comment.deleted"; id: string; clipId: string }
   | { type: "project.updated"; project: Omit<Project, "shareToken"> }
+  | { type: "project.deleted"; id: string }
   | { type: "laps.changed"; clipId: string; laps: Lap[] }
   | { type: "chapters.changed"; clipId: string; chapters: Chapter[] }
   | { type: "presence"; users: PresenceUser[] };

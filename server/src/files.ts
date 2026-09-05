@@ -1,4 +1,4 @@
-import { mkdtempSync, renameSync, rmSync, unlinkSync } from "node:fs";
+import { mkdtempSync, renameSync, rmSync, unlinkSync, copyFileSync, statSync } from "node:fs";
 import { basename, extname, join } from "node:path";
 import type { Request, Response, RequestHandler } from "express";
 import multer from "multer";
@@ -71,7 +71,7 @@ const extensions = { video: /\.(mp4|mov|m4v|webm|mkv)$/i, audio: /\.(webm|ogg|m4
 export class Upload {
   private published: StoredFile[] = [];
   private committed = false;
-  constructor(readonly file: Express.Multer.File, readonly directory: string) {}
+  constructor(readonly file: Pick<Express.Multer.File, "path" | "originalname" | "size">, readonly directory: string) {}
   publish(kind: FileKind, path = this.file.path, extension = extname(this.file.originalname).toLowerCase()): string {
     if (!/^\.[a-z0-9]{1,8}$/.test(extension)) throw new HttpError(400, "Unsupported file extension");
     const filename = `${nanoid(24)}${extension}`;
@@ -89,6 +89,15 @@ export class Upload {
     if (!this.committed) for (const file of this.published) rmSync(filePath(file.kind, file.filename), { force: true });
     rmSync(this.directory, { recursive: true, force: true });
   }
+}
+
+export function stageStoredFile(kind: FileKind, filename: string): Upload {
+  const directory = mkdtempSync(join(UPLOAD_DIR, "request-"));
+  try {
+    const path = join(directory, "source");
+    copyFileSync(filePath(kind, filename), path);
+    return new Upload({ path, originalname: filename, size: statSync(path).size }, directory);
+  } catch (error) { rmSync(directory, { recursive: true, force: true }); throw error; }
 }
 
 /** Authorization middleware runs before this allocates or accepts upload bytes. */

@@ -1,6 +1,7 @@
 import type { ErrorRequestHandler, RequestHandler, Request } from "express";
 import type { IncomingMessage } from "node:http";
 import multer from "multer";
+import { networkInterfaces } from "node:os";
 
 export class HttpError extends Error {
   constructor(public readonly status: number, message: string) { super(message); }
@@ -14,6 +15,15 @@ export function param(req: Request, ...names: string[]): string {
 
 /** HTTP and WebSocket upgrades use the same browser-origin boundary. */
 export function allowedOrigin(req: IncomingMessage): boolean {
+  // Matching an arbitrary Host header to Origin alone admits DNS rebinding.
+  // Accept loopback, the configured host/origin, or this machine's interface IPs.
+  try {
+    const host = new URL(`http://${req.headers.host}`).hostname.replace(/^\[|\]$/g, "");
+    const publicHost = process.env.STINT_PUBLIC_ORIGIN ? new URL(process.env.STINT_PUBLIC_ORIGIN).hostname.replace(/^\[|\]$/g, "") : "";
+    const local = ["localhost", "127.0.0.1", "::1", process.env.HOST, publicHost];
+    const interfaces = Object.values(networkInterfaces()).flatMap((values) => values?.map((value) => value.address) ?? []);
+    if (!local.includes(host) && !interfaces.includes(host)) return false;
+  } catch { return false; }
   const origin = req.headers.origin;
   if (!origin) return req.headers["sec-fetch-site"] !== "cross-site";
   try {

@@ -55,3 +55,64 @@ to their existing clips. Six Chromium browser scenarios pass, including real
 record/save/playback, microphone cleanup, painted GPS map, late video attachment,
 guest posting with blocked sockets and reconnect catch-up without a reload.
 Typecheck/build and all seven Node test groups also pass.
+
+Unit 5: Marker exports use measured rational frame rates, valid escaped XML and
+one-frame non-drop CSV timecodes. Transcripts are preserved. XRK probing and
+conversion are asynchronous and bounded; raw originals can be retried, while failed
+replacements preserve working data. Pinned libxrk 0.13.0 was installed in the local
+ignored virtual environment and decoded a saved XRK into 35,688 samples. All fifteen
+saved CSVs still parse, totaling 883,393 samples. npm audit reported no known
+vulnerabilities after resolving the remaining direct and transitive updates.
+
+The old machine-specific import scripts have been replaced with durable, private
+progress and idempotent project/clip creation. Imports stream footage and repair
+missing-file references without recreating clips. Local access recovery restores
+HttpOnly owner cookies through a fragment-only capability exchange. The doctor is
+read-only; backup uses SQLite's backup API and refuses an existing destination.
+Tracked runtime media were removed from the current index without deleting local
+files or rewriting the saved snapshot's history. CI now runs typechecks, integration
+tests, builds and browser scenarios from a clean install.
+
+## Independent review judgments
+
+Three independent reviewers examined the saved baseline and then the first four
+repair commits. The follow-up checkpoint was `b7a0444`. Findings were checked against
+source and reproduced where practical; agreement was corroboration, not proof.
+
+| Decision | Finding group and agreement | Resolution |
+| --- | --- | --- |
+| Act on — fixed | Three reviewers: Float32 GPS errors, overlapping lap sets, moved manual crossings, late map/video lifetimes, transcription opt-in, lost import ownership and empty lap broadcasts. | Shared Float64 parser, ordered lap store, keyed media lifetimes, explicit consent, durable importer and complete workspace reconciliation. |
+| Act on — fixed | Three follow-up reviewers: ambiguous delimiter failures, stale recording completions, missing lap acknowledgements and stale refresh/mutation responses. | Speculative delimiter errors are isolated; recorder completions own their original handle; one snapshot hook orders initial reads, events, reconnects and post-mutation refreshes. |
+| Act on — fixed | One follow-up reviewer: separate unit rows, interrupted laps winning best time, and media-open response headers. | Units are consumed; reset-interrupted intervals remain untimed; size and streamed bytes use the same opened descriptor. |
+| Act on — fixed | One follow-up reviewer: guests lose their names when local storage rejects writes. | In-memory names survive refreshes; storage is only a persistence aid. |
+| Act on — fixed | Root review: atomic file replacement/deletion, guest ownership and media ranges; exports, unsafe cleanup, validation and dependency issues. | Staged uploads and durable cleanup, shared HTTP/WS authorization, bounded inputs, rational exports, safe clean and updated dependencies. |
+| Act on — fixed | Structural review: coupled charts/lap policy and duplicated preview/playback. | Pure trace and lap-classification modules, separate chart renderer and one voice playback component. |
+| Consider | More granular conflict handling, background CSV workers and public multi-user operation. | The current local application uses authoritative reloads and a synchronous SQLite/CSV pipeline. Those larger changes need a concrete product or performance requirement. |
+| Noted | Missing historical media and orphaned metadata. | Reported and preserved; the correct footage and associations cannot be inferred from filenames alone. |
+| Dismissed | No independently confirmed correctness finding was dismissed. | Cosmetic abstraction suggestions were judged by whether they removed a demonstrated ownership problem. |
+
+## Original-data migration check
+
+An isolated APFS clone of the saved store was opened with the new schema. Every
+value in every original column remained identical for all 4 projects, 19 clips,
+23 comments, 27 laps and 3 chapters. SQLite quick_check remained `ok`. The five
+historical foreign-key violations (2 clips and 3 comments) were preserved, and
+fourteen referenced videos remain absent. All referenced audio and telemetry files
+are present; doctor found no invalid JSON, invalid stored paths or unreferenced media.
+The original store was not opened by the application during this repair work.
+
+## Verification limits
+
+Browser coverage uses Chromium with fake microphone input and synthetic video,
+including real encode/save/decode/playback. Safari/Firefox and native video-editor
+imports are not certified by these tests. One real saved XRK and all saved CSVs were
+checked; that doesn't establish compatibility with every AIM firmware or CSV export
+variant. Large uploads, crash/power-loss recovery and hostile Internet traffic have
+not received stress testing. A clean dependency audit reports known advisories at
+the time of the check, not a proof that the application has no security bugs.
+
+The architecture remains one local Node server, SQLite and a React client. The
+repair gives file storage, authorization, telemetry interpretation, lap policy,
+recording resources and live-state ordering explicit owners. Those are maintainable
+boundaries for this product; horizontal scaling and a hosted account system are
+outside the present design.

@@ -16,7 +16,15 @@ test("CSV quoting, exact aliases and units have one consistent interpretation", 
   assert.equal(p.channels.find((c) => c.key === "brake")!.unit, "bar");
   assert.equal(summariseChannels(p.channels).find((c) => c.key === "speed")!.max, 72);
   assert.equal(parseTelemetryCsv("Elapsed Time;Speed\n0;10\n1;20").series.lap, undefined);
+  const units = parseTelemetryCsv("Time,GPS Speed,Throttle\nms,m/s,%\n0,10,0.5\n1000,20,1\n");
+  assert.deepEqual([...units.t], [0, 1]);
+  assert.deepEqual([...units.series.speed!], [36, 72]);
+  assert.deepEqual([...units.series.throttle!], [0.5, 1]);
   assert.deepEqual([...parseTelemetryCsv("Time\tSpeed\n0\t1\n1\t2").t], [0, 1]);
+  for (const delimiter of [",", ";", "\t"]) {
+    const multiline = `Time${delimiter}Speed${delimiter}Note\n0${delimiter}10${delimiter}"\n"\n1${delimiter}20${delimiter}fine\n`;
+    assert.deepEqual([...parseTelemetryCsv(multiline).series.speed!], [10, 20]);
+  }
   assert.throws(() => parseTelemetryCsv("Time,Speed\n0,1\n10,2\n5,3"), /increase/);
   assert.throws(() => parseTelemetryCsv("Time,Speed\n0,1\n0,2"), /increase/);
   assert.throws(() => parseTelemetryCsv("Name,Value\na,1\nb,2"), /time column/);
@@ -71,5 +79,9 @@ test("lap mutations preserve manual crossings, interval order and video position
     assert.equal((await upload("Time,Speed\n0,10\n1,20")).status, 200);
     assert.equal((await owner.request(path + "/laps/detect", "POST")).status, 422);
     assert.equal((await (await owner.request(path + "/laps")).json()).laps.length, 2);
+    await owner.request(path + "/laps", "DELETE");
+    const reset = await (await upload("Time,Lap,Speed\n0,0,10\n60,1,10\n90,0,10\n130,1,10\n170,2,10")).json();
+    assert.equal(reset.laps.find((l: any) => l.startT === 60).lapTime, null);
+    assert.equal(reset.laps.find((l: any) => l.isBest).startT, 130);
   } finally { await server.close(); }
 });

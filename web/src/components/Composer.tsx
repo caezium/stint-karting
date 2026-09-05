@@ -1,3 +1,4 @@
+import { VoicePlayback } from "./VoicePlayback";
 import { useVoiceRecording } from "../lib/useVoiceRecording";
 import { useEffect, useRef, useState } from "react";
 import { fmtClock } from "../lib/format";
@@ -431,74 +432,10 @@ function PreviewRow({
   onRetake: () => void;
   onDiscard: () => void;
 }) {
-  const audioRef = useRef<HTMLAudioElement>(null);
-  const [playing, setPlaying] = useState(false);
-  const [currentMs, setCurrentMs] = useState(0);
-
-  useEffect(() => {
-    const a = audioRef.current;
-    if (!a) return;
-    const onT = () => setCurrentMs(a.currentTime * 1000);
-    const onP = () => setPlaying(true);
-    const onPa = () => setPlaying(false);
-    const onE = () => { setPlaying(false); setCurrentMs(0); };
-    a.addEventListener("timeupdate", onT);
-    a.addEventListener("play", onP);
-    a.addEventListener("pause", onPa);
-    a.addEventListener("ended", onE);
-    return () => {
-      a.removeEventListener("timeupdate", onT);
-      a.removeEventListener("play", onP);
-      a.removeEventListener("pause", onPa);
-      a.removeEventListener("ended", onE);
-    };
-  }, []);
-
-  const toggle = () => {
-    const a = audioRef.current;
-    if (!a) return;
-    if (a.paused) void a.play().catch(() => undefined);
-    else a.pause();
-  };
-
-  const playPct = durationMs > 0 ? currentMs / durationMs : 0;
-
-  const src = peaks.length > 0 ? peaks : new Array(48).fill(0.25);
-  const step = Math.max(1, Math.ceil(src.length / 56));
-  const bars = src.filter((_, i) => i % step === 0);
-
   return (
     <div className="pb-2 mb-2 border-b border-foreground/10">
       <div className="flex items-center gap-2.5">
-        <audio ref={audioRef} src={url} preload="metadata" />
-        <button
-          onClick={toggle}
-          className="w-7 h-7 rounded-full flex items-center justify-center bg-foreground/15 hover:bg-foreground/25 text-foreground shrink-0 transition"
-          title={playing ? "Pause" : "Play"}
-        >
-          {playing ? (
-            <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden><rect x="1.5" y="1" width="2.5" height="8" rx="0.4"/><rect x="6" y="1" width="2.5" height="8" rx="0.4"/></svg>
-          ) : (
-            <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden><path d="M2 1.5 L9 5 L2 8.5 Z"/></svg>
-          )}
-        </button>
-        <div className="flex items-center flex-1 min-w-0 gap-[2px] h-7 cursor-pointer"
-          onClick={(e) => {
-            const r = e.currentTarget.getBoundingClientRect();
-            const f = (e.clientX - r.left) / r.width;
-            const a = audioRef.current;
-            if (a && durationMs > 0) a.currentTime = (f * durationMs) / 1000;
-          }}
-        >
-          {bars.map((p, i, arr) => {
-            const filled = i / arr.length <= playPct;
-            const h = Math.max(2, p * 24);
-            return (
-              <span key={i} className="flex-1" style={{ minWidth: 1, height: h, background: filled ? "hsl(var(--foreground))" : "hsl(var(--foreground) / 0.25)", borderRadius: 1 }} />
-            );
-          })}
-        </div>
-        <span className="text-[11px] font-mono tabular text-muted-foreground shrink-0 w-10 text-right">{fmtClockMs(currentMs > 0 ? currentMs : durationMs)}</span>
+        <div className="flex-1 min-w-0"><VoicePlayback key={url} src={url} initialPeaks={peaks} initialDuration={durationMs / 1000} compact /></div>
         <button onClick={onRetake} className="text-[11px] text-muted-foreground hover:text-foreground transition shrink-0" title="Re-record">Retake</button>
         <button onClick={onDiscard} className="text-[11px] text-muted-foreground hover:text-destructive transition shrink-0" title="Discard">✕</button>
       </div>

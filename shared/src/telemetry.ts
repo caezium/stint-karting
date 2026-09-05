@@ -93,13 +93,13 @@ function headerOf(raw: string) {
   let best: { cells: string[]; index: number; delimiter: string; score: number } | null = null;
   for (const delimiter of [",", ";", "\t"]) {
     let index = 0;
-    for (const cells of records(raw, delimiter)) {
+    try { for (const cells of records(raw, delimiter)) {
       if (pick(cells, TIME_PATTERNS) >= 0 && !cells[0]?.startsWith("#")) {
         const score = CHANNEL_KEYS.filter((k) => pick(cells, PATTERNS[k]) >= 0).length;
         if (score && (!best || score > best.score)) best = { cells, index, delimiter, score };
       }
       if (++index >= 60) break;
-    }
+    } } catch { /* A wrong delimiter can change quote boundaries. Validate the chosen format below. */ }
   }
   if (!best) throw new Error("CSV needs a time column and a recognized telemetry channel");
   return best;
@@ -107,17 +107,18 @@ function headerOf(raw: string) {
 const numeric = (value: string | undefined): number => value?.trim() ? Number(value) : NaN;
 function timeScale(header: string): number {
   const unit = column(header).unit.toLowerCase();
-  if (["ms", "milliseconds"].includes(unit) || /(?:_|\s)ms$/i.test(header)) return 0.001;
+  if (["ms", "millisecond", "milliseconds"].includes(unit) || /(?:_|\s)ms$/i.test(header)) return 0.001;
   if (["us", "µs", "microseconds"].includes(unit) || /(?:_|\s)us$/i.test(header)) return 0.000001;
   if (["min", "minutes"].includes(unit)) return 60;
-  if (unit && !["s", "sec", "seconds"].includes(unit)) throw new Error(`Unsupported time unit: ${unit}`);
+  if (unit && !["s", "sec", "second", "seconds"].includes(unit)) throw new Error(`Unsupported time unit: ${unit}`);
   return 1;
 }
 export function parseTelemetryCsv(input: string): ParsedTelemetry {
   const raw = input.replace(/^\uFEFF/, "");
   const header = headerOf(raw);
   const timeColumn = pick(header.cells, TIME_PATTERNS);
-  const scale = timeScale(header.cells[timeColumn]!);
+  let scale = timeScale(header.cells[timeColumn]!);
+  const units = header.cells.map((name) => column(name).unit);
   const selected = CHANNEL_KEYS.flatMap((key) => {
     const index = pick(header.cells, PATTERNS[key]);
     return index >= 0 && index !== timeColumn ? [{ key, index, values: [] as number[] }] : [];
@@ -126,6 +127,19 @@ export function parseTelemetryCsv(input: string): ParsedTelemetry {
   let line = 0, start: number | null = null, previous = -Infinity;
   for (const cells of records(raw, header.delimiter)) {
     if (line++ <= header.index || cells[0]?.startsWith("#") || cells.every((cell) => !cell)) continue;
+    // AIM and other loggers put units on a separate row. Those units are as
+    // authoritative as inline [units]; silently skipping them changes physics.
+    const timeUnit = cells[timeColumn]?.toLowerCase();
+    if (!times.length && timeUnit && /^(?:s|sec|second|seconds|ms|millisecond|milliseconds|us|µs|microseconds|min|minutes)$/.test(timeUnit)) {
+      if (cells.length !== header.cells.length) throw new Error("CSV unit row must match the header");
+      if (units[timeColumn] && timeScale(`[${units[timeColumn]}]`) !== timeScale(`[${timeUnit}]`)) throw new Error("Conflicting time units in CSV header and unit row");
+      scale = timeScale(`[${timeUnit}]`);
+      for (let i = 0; i < units.length; i++) {
+        if (units[i] && cells[i] && units[i]!.toLowerCase() !== cells[i]!.toLowerCase() && i !== timeColumn) throw new Error(`Conflicting units for ${header.cells[i]}`);
+        units[i] ||= cells[i]!;
+      }
+      continue;
+    }
     const time = numeric(cells[timeColumn]) * scale;
     if (!Number.isFinite(time)) continue; // Metadata/unit rows have no sample time.
     if (cells.length !== header.cells.length) throw new Error(`CSV row ${line} has ${cells.length} fields; expected ${header.cells.length}`);
@@ -139,7 +153,7 @@ export function parseTelemetryCsv(input: string): ParsedTelemetry {
   for (const channel of selected) {
     const { key, index } = channel;
     const rawHeader = header.cells[index]!;
-    const explicitUnit = column(rawHeader).unit;
+    const explicitUnit = units[index]!;
     let unit = explicitUnit || CHANNEL_META[key].unit;
     let factor = 1;
     if (key === "speed") {

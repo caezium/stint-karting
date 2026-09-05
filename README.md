@@ -1,126 +1,190 @@
 # Stint
 
-> Frame-pinned comments on race clips. Brutalist, fast, local.
-
-Stint is the lean cousin of [lawn.video](https://github.com/pingdotgg/lawn) — same shape (Project → Clip → threaded resolvable comments + share links), but stripped of every hosted dependency. No Convex, no Clerk, no Mux, no S3, no Stripe. Runs on a single Node process with SQLite + filesystem, with a Vite/React frontend bundled in.
-
-Sibling to `../onboard/`. Onboard is one karting session per video with category tags; Stint is a project workspace holding many clips with simple threaded comments. Pick whichever shape fits the review you're doing.
-
-## Stack
-
-- Node 22+ (uses `node:sqlite`, no native build)
-- Express + raw `ws`
-- React 18 + Vite + Tailwind v4
-- One npm script to run it all
+A local workspace for reviewing race footage: projects contain clips, synced telemetry,
+laps, chapters, and frame-pinned comments with optional drawings and voice notes.
+SQLite holds the metadata; ordinary files hold the media. Sharing uses project links,
+with no hosted account service.
 
 ## Run
 
-```bash
-npm install
-npm run start
+Use Node **22.16 or newer** and npm. Install `ffmpeg` to provide `ffprobe`, which
+validates uploaded footage and reads its duration, dimensions, and frame rate.
+
+```sh
+npm ci
+npm start
 ```
 
-Open http://localhost:4040/.
+Open **http://127.0.0.1:4040**. Keep using the same hostname: browser access cookies
+for `localhost` and `127.0.0.1` are separate. Without `ffprobe`, uploads remain
+possible, but frame stepping and frame-marker exports require detected timing.
 
-Hot-reload dev (web :5180 with API proxy to server :4040):
-
-```bash
-npm run dev
+```sh
+npm run dev        # React development server at http://localhost:5180
+npm run typecheck
+npm test           # Pure calculations + isolated HTTP/SQLite/media integration
+npm run build
+npx playwright install chromium
+npm run test:browser
 ```
 
-Override the per-video upload ceiling (default 30 GB):
+Tests create disposable stores; they never use your normal `server/data` directory.
+`npm run clean` removes only compiled output. It does **not** reset user data.
+If the port is occupied, stop the instance you started or choose `PORT=4041`.
 
-```bash
-STINT_MAX_VIDEO_GB=80 npm run start
+## Ownership and sharing
+
+Creating a project gives that browser a private HttpOnly owner cookie. A project
+share link grants access to all its clips, including media and exports. Guests can
+comment and resolve feedback; content edits and deletion require the original
+guest identity or the owner. Guest identities use random browser cookies, so two
+people choosing the same display name cannot edit each other's notes. Old guest
+comments without an identity can only be edited by the owner.
+
+If you lost your browser cookies or used the old import scripts, recover ownership
+from the computer holding the database:
+
+```sh
+npm run access                  # List project IDs and names
+npm run access -- PROJECT_ID     # Print a private owner-recovery link
 ```
 
-If `EADDRINUSE: :4040`:
+Open that link yourself. It grants full owner access and should not be shared.
+Its key is carried in the URL fragment, removed from browser history on opening,
+and exchanged for an HttpOnly cookie. Share the ordinary project link with guests.
 
-```bash
-lsof -ti :4040 | xargs kill -9
+The server binds to `127.0.0.1` by default. For another device to connect, explicitly
+choose `HOST=0.0.0.0` and use this Mac's LAN address in the link. For a reverse proxy,
+set `STINT_PUBLIC_ORIGIN` to the exact external origin and use HTTPS. HTTP and
+WebSocket requests share the same origin and cookie checks. Voice recording needs
+a browser secure context (localhost or HTTPS), so plain HTTP over a LAN won't offer
+microphone access. This remains a single-server application with capability links,
+not an account system for a public multi-tenant service.
+
+Voice transcription is **off by default**. Enabling it opts into the browser's
+speech service, which can send audio to an external provider; Chrome uses Google.
+Recording and playback do not require transcription.
+
+## Data, backups and recovery
+
+The default store is `server/data/`; `STINT_DATA_DIR=/absolute/path` selects another
+store. It contains `stint.db`, `videos/`, `audio/`, `telemetry/`, legacy `thumbs/`,
+transient `uploads/`, and private import progress in `imports/`. Runtime data is
+excluded from Git. A source-code push is **not a data backup**.
+
+```sh
+npm run doctor                   # Read-only integrity, references and missing-file report
+# Stop Stint before copying the database and media as a complete set:
+npm run backup -- /absolute/path/to/a-new-backup-directory
 ```
 
-## Data model
+Doctor exits with code 2 when it finds missing files, invalid JSON/paths or database
+integrity/reference problems. Unreferenced files are reported without deletion.
+Backup uses SQLite's online backup API, copies all durable files, verifies the new
+database, and refuses an existing destination. An `INCOMPLETE` marker identifies
+a failed/interrupted copy. Stopping the app ensures media cannot change during it.
 
+To open a restored backup without overwriting another store, copy it to your chosen
+working location and run `STINT_DATA_DIR=/that/location npm start`. The same variable
+applies to doctor, backup, access and import. Startup migrations add missing schema
+without deleting historical orphaned rows. Keep a backup before opening an older
+store with a newer version.
+
+A missing video is shown in its existing clip. Use **Attach video** to restore or
+replace it while retaining annotations and telemetry. Choose the same footage to
+retain the meaning of its timestamps. Missing original bytes cannot be reconstructed
+from SQLite or from a filename.
+
+## Import a session
+
+Create a JSON manifest; file paths are relative to the manifest:
+
+```json
+{
+  "projectName": "Track practice",
+  "clips": [
+    { "name": "Session 1", "video": "session-1.mp4", "telemetry": "session-1.csv" },
+    { "name": "Session 2", "telemetry": "session-2.xrk" }
+  ]
+}
 ```
-project
-└── clip (many, ordered)
-    ├── comment (many, threaded via parent_comment_id, resolvable)
-    ├── lap (many, timed — from the logger's lap counter or marked by hand)
-    └── chapter (many, named ranges over the video)
+
+With Stint running, use `npm run import -- /path/to/session.json`. Rerunning the same
+manifest resumes its project and clips. Creation keys are saved before requests;
+completed attachment checkpoints include source size/mtime and the server filename.
+A missing video on disk is uploaded again, even if SQLite still records a filename.
+Clips need unique names within a manifest; keep those names and the manifest's path
+stable when resuming. Concurrent imports of the same manifest are refused. Large
+videos are streamed from disk instead of read into a single memory buffer.
+
+The default server is `http://127.0.0.1:4040`; set `STINT_URL` for another origin.
+Import state stores owner access with file mode 0600 and is included in data backups.
+The old machine-specific Conghua shell scripts are superseded by this importer.
+
+## Telemetry, laps and charts
+
+CSV parsing is shared by the server and browser. It supports comma, semicolon and
+tab delimiters, quoted fields/newlines, metadata before the header, inline units
+and separate unit rows. It requires a numeric time column plus a recognized channel;
+timestamps must increase strictly. Time converts to seconds, speeds in m/s or mph
+convert to km/h, and GPS coordinates retain 64-bit precision. AIM, RaceBox and GoPro
+exports vary: a format label does not imply support for every vendor/export version.
+
+Raw AIM `.xrk`, `.xrz` and `.drk` need Python with [libxrk](https://github.com/m3rlin45/libxrk).
+To install the tested decoder in a project-local environment:
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r server/requirements-xrk.txt
 ```
 
-One share token per project. Anyone with the link sees every clip in the project and can comment with just a name — no account.
+Stint detects this environment automatically. For another existing environment,
+set `STINT_XRK_PYTHON=/path/to/venv/bin/python` (or `STINT_XRK_VENV`). Converter probes
+and subprocesses are bounded and asynchronous. Failed replacements preserve the
+previous attachment. An initial binary whose conversion fails stays attached; use
+**Convert again** after configuring the converter, or upload a CSV export.
 
-Workflow status per clip (`review` → `rework` → `done`) so a project view shows you what's still open.
+Lap-counter transitions create boundaries automatically. Press **L** to mark a
+crossing manually. Re-detection retains manual crossings and normalizes one ordered,
+non-overlapping boundary set. Logger out laps, final partial laps, intervals interrupted
+by a counter reset and suspiciously short laps cannot win “best lap.” Manual first
+crossings can. Removing telemetry preserves manual crossings at their video times.
 
-## Laps
+`video time = data time + sync offset`. A positive offset means the telemetry begins
+later in the video. Align with **Mark t=0 here**, or nudge the offset. Lap comparison
+uses GPS distance and interpolated elapsed time; gaps in GPS don't invent distance.
+Charts and the track map share one parsed dataset.
 
-Laps get timed three ways, in order of how little work they cost you:
-
-1. **From the logger.** Uploading a CSV with a lap counter (AIM's `Lap`, RaceBox,
-   anything that's seen a beacon) fills the lap list automatically. Boundaries
-   are the samples where the counter changes.
-2. **By hand.** Press `L` each time you cross the line. That closes the open lap
-   and starts a new one.
-3. **Re-derive.** "From logger" in the Laps panel rebuilds the auto laps, for
-   after a re-sync or a re-upload. Hand-marked laps survive it.
-
-Laps are stored in *data* time, so re-aligning the telemetry slides them with it
-(`video_t = data_t + syncOffset`).
-
-Three kinds of block are excluded from "best lap", because none is a lap measured
-between two line crossings — each stays visible in the list, tagged:
-
-- the first block (`out`) — logging began mid-lap
-- an incomplete final block (`--`) — recording stopped before the line
-- anything more than 15% under your median lap (`?`) — a beacon that
-  double-fires or a counter that skips reports laps you didn't actually drive
-
-Lap-to-lap comparison: click the ✓ on any lap to make it the reference. The
-charts switch to the distance axis, overlay that lap in blue under the current
-one in green, and add a Δt trace showing where the time actually went. The delta
-needs the distance axis to mean anything — against time, elapsed-time-at-time-*t*
-is *t* in both laps, so the delta would be identically zero.
-
-Keys: `L` mark lap · `[` / `]` previous / next lap · `,` / `.` frame step ·
-`N` note · space play/pause.
+Keys: **Space** play/pause; **N** focus a note at the current frame; **L** mark lap;
+**[ / ]** previous/next lap; **, / .** step by the detected video frame rate.
 
 ## Exports
 
-Per clip, owner-only:
+The export menu offers FCPXML 1.10, a generic marker CSV, and a threaded text debrief.
+Frame exports require the video's actual frame rate; they never assume 30 fps.
+FCPXML uses rational frame times and an original-media reference. CSV uses non-drop
+frame timecode and one-frame marker durations. XML text is escaped after truncation;
+voice transcripts are included. Markers outside the footage are omitted from frame
+exports, while the text debrief can show off-video lap boundaries.
 
-- `/api/clips/:id/markers.fcpxml` — FCPXML with one marker per comment, lap and chapter
-- `/api/clips/:id/markers.csv` — Premiere/Resolve marker CSV
-- `/api/clips/:id/comments.txt` — plain text dump, led by the lap table
+Resolved comments are excluded by default. Export endpoints accept
+`?include=resolved` and `?structure=0` to include resolved comments or omit laps/chapters.
+FCPXML is intended for Final Cut Pro; other editors and CSV importers have different
+schemas. Native editor import has not been verified by the automated suite.
 
-Resolved comments excluded by default; add `?include=resolved` to keep them.
-Laps and chapters are included by default; add `?structure=0` to leave them out.
-Laps that a sync offset places outside the video are listed as `off-video` rather
-than stacked onto frame one.
+## Structure
 
-## Local data
+- `shared/src/contracts.ts` owns API and event types; `shared/src/telemetry.ts` owns CSV interpretation.
+- `server/src/routes/` owns HTTP orchestration and boundary validation. `auth.ts` is shared with WebSockets.
+- `files.ts` owns staging, publication and a durable deletion queue. Failed uploads can't replace a working attachment.
+- `lap-store.ts` owns complete boundary sets and time rebasing; `exports.ts` owns frame/text calculations.
+- `web/src/lib/useLiveSnapshot.ts` reconciles reads, reconnects and mutation completion. Delayed responses can't roll back live events.
+- Recording and telemetry hooks own their resources. `DataPanel` coordinates charts; `TelemetryCharts` renders them and `traces.ts` handles calculations.
 
-Everything in `server/data/`:
+SQLite access is synchronous and the app is designed for a single local server.
+Large CSV parsing still uses memory proportional to the file and can occupy the
+server while parsing; the upload ceiling is 200 MB. Runtime media limits are 30 GB
+per video (`STINT_MAX_VIDEO_GB` overrides it) and 50 MB per voice note.
 
-- `stint.db` — SQLite
-- `videos/` — uploaded files
-- `thumbs/` — generated poster frames
-
-Reset: `npm run clean`.
-
-## Look
-
-Dark, in flask.do's flavour — shadcn/ui dark tokens on slate hue 240, EB Garamond
-italic for display type, monospace tabular figures for every time and lap time.
-Tokens live at the top of `web/src/index.css`.
-
-The clip workspace layout follows [LapInsight](https://lapinsight.com)'s: a
-vertical LAPS / MAP / NOTES tab spine down the panel edge, the current lap and
-any live note burned over the top-left of the frame, and diamond markers on the
-scrubber — amber for laps, green for the best lap and for notes, purple bars for
-chapters.
-
-(Earlier versions were cream-and-forest-green in lawn's
-[brutalist](https://github.com/pingdotgg/lawn/blob/main/docs/philosophy.md) style;
-the `flask-ui-port` branch replaced that.)
+See [the review and validation record](docs/review-worklog.md) for the saved baseline,
+repairs, checks and remaining limitations.

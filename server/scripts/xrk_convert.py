@@ -6,13 +6,13 @@ Stint shells out to this script with two args:
     python xrk_convert.py <input.xrk> <output.csv>
 
 It calls libxrk to read the binary AIM file and writes a CSV whose headers
-match the substring patterns Stint's parser already recognises (canonical
+match the channel aliases Stint's parser already recognises (canonical
 GPS_Speed, GPS_LatAcc / GPS_LonAcc, Throttle Pos, Brake Press, RPM, etc.).
 
 Adapted from ~/Desktop/OpenLap-v2/engine/xrk_convert.py (MIT, by the user).
 Pandas-free; stdlib csv only. Auto-renames libxrk's GPS_InlineAcc /
 GPS_LateralAcc to GPS_LonAcc / GPS_LatAcc so the renamed columns line up
-with what Stint's substring matcher expects.
+with what Stint's channel matcher expects.
 
 Dependency:
     pip install libxrk
@@ -118,7 +118,11 @@ def xrk_to_csv(xrk_path: str, csv_path: str) -> None:
             fout.write(f"# Session-Date: {session_date_str}\n")
         writer = csv.writer(fout)
         writer.writerow(["Time (s)", "Lap", *field_names])
+        previous_time = None
         for i in order:
+            if times[i] == previous_time:
+                continue  # Logger tables can repeat timestamps across merged channels.
+            previous_time = times[i]
             writer.writerow([times[i], lap_col[i], *[col[i] for col in col_data]])
 
 

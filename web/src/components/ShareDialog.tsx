@@ -1,13 +1,13 @@
 import { useState } from "react";
 
 export function ShareDialog({ shareUrl, onClose }: { shareUrl: string; onClose: () => void }) {
+  const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(shareUrl);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch { /* noop */ }
+      setCopied(true); setError(null);
+    } catch { setError("Clipboard access failed. Select and copy the link above."); }
   };
   return (
     <div
@@ -25,6 +25,7 @@ export function ShareDialog({ shareUrl, onClose }: { shareUrl: string; onClose: 
           <div className="px-3 py-2.5 rounded-lg bg-foreground/5 border border-border font-mono text-[12px] break-all text-muted-foreground">
             {shareUrl}
           </div>
+          {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
           <div className="flex items-center justify-end gap-2">
             <button onClick={onClose} className="pill-ghost">Close</button>
             <button onClick={copy} className="pill-light">{copied ? "Copied" : "Copy link"}</button>

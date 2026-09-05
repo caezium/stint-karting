@@ -31,8 +31,9 @@ export function useVoiceRecording(transcribe: boolean) {
     if (pending.current || handle.current) return;
     pending.current = true; setStarting(true); setError(null);
     const version = ++generation.current;
+    let recorder: RecordingHandle | null = null;
     try {
-      const recorder = await createRecorder();
+      recorder = await createRecorder();
       if (generation.current !== version) { recorder.cancel(); return; }
       handle.current = recorder;
       await recorder.start();
@@ -40,26 +41,30 @@ export function useVoiceRecording(transcribe: boolean) {
       if (transcribe) { recognition.current = createTranscriber(); recognition.current?.start(); }
       setVoice({ kind: "recording", handle: recorder });
     } catch (error) {
-      handle.current?.cancel(); handle.current = null;
-      if (generation.current === version) setError(error instanceof Error ? error.message : "Couldn't access the microphone");
+      recorder?.cancel();
+      if (generation.current === version) {
+        handle.current = null;
+        setError(error instanceof Error ? error.message : "Couldn't access the microphone");
+      }
     } finally {
       if (generation.current === version) { pending.current = false; setStarting(false); }
     }
   };
   const stop = async () => {
     if (!handle.current || pending.current) return;
+    const recorder = handle.current;
     pending.current = true;
     const version = generation.current;
     const transcript = recognition.current?.text ?? "";
     recognition.current?.stop(); recognition.current = null;
     try {
-      const recording = await handle.current.stop();
-      handle.current = null;
+      const recording = await recorder.stop();
       if (generation.current !== version) return;
+      handle.current = null;
       setVoice({ kind: "preview", ...recording, url: URL.createObjectURL(recording.blob), transcript });
     } catch (error) {
-      handle.current?.cancel(); handle.current = null;
-      if (generation.current === version) { setVoice({ kind: "idle" }); setError(error instanceof Error ? error.message : "Recording failed"); }
+      recorder.cancel();
+      if (generation.current === version) { handle.current = null; setVoice({ kind: "idle" }); setError(error instanceof Error ? error.message : "Recording failed"); }
     } finally { if (generation.current === version) pending.current = false; }
   };
   return { voice, error, starting, start, stop, reset, clearError: () => setError(null) };

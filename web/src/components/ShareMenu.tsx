@@ -18,14 +18,14 @@ export function ShareMenu({
   onMore?: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(shareUrl);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1400);
-    } catch { /* noop */ }
+      setCopied(true); setError(null);
+    } catch { setError("Clipboard access failed. Select and copy this link."); }
   };
 
   return (
@@ -40,9 +40,10 @@ export function ShareMenu({
               label={copied ? "Copied!" : "Copy Link"}
               onClick={() => { void copy(); }}
             />
+            {error && <div className="px-3 py-2"><p role="alert" className="text-xs text-destructive">{error}</p><input aria-label="Share link" readOnly value={shareUrl} onFocus={(event) => event.currentTarget.select()} className="w-full mt-2 text-xs bg-background" /></div>}
             {videoUrl && (
-              <a href={videoUrl} download={downloadName} className="block">
-                <Item icon={<DownloadIcon />} label="Download" onClick={() => undefined} />
+              <a href={videoUrl} download={downloadName} className="w-full px-3 py-2 rounded-xl flex items-center gap-2.5 text-[14px] text-foreground hover:bg-foreground/8 transition">
+                <DownloadIcon /><span>Download</span>
               </a>
             )}
 

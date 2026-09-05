@@ -1,9 +1,10 @@
+import { useLiveSnapshot } from "../lib/useLiveSnapshot";
 import { preference, savePreference } from "../lib/preferences";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
-import type { Project, Clip, Role, PresenceUser } from "../lib/types";
-import { fmtBytes, fmtTime } from "../lib/format";
+import type { Project, Clip, Role } from "../lib/types";
+import { fmtTime } from "../lib/format";
 import { ShareDialog } from "../components/ShareDialog";
 import { GuestJoin } from "../components/GuestJoin";
 import { firstGrapheme } from "../lib/text";
@@ -26,7 +27,6 @@ export function ProjectPage() {
   const [project, setProject] = useState<Project | null>(null);
   const [role, setRole] = useState<Role | null>(null);
   const [clips, setClips] = useState<Clip[]>([]);
-  const [presence, setPresence] = useState<PresenceUser[]>([]);
   const [needsGuestName, setNeedsGuestName] = useState(false);
   const [myName, setMyName] = useState("");
   const [showShare, setShowShare] = useState(false);
@@ -34,64 +34,54 @@ export function ProjectPage() {
   const [uploading, setUploading] = useState<{ name: string; progress: number } | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [query, setQuery] = useState("");
+  const nameInSession = useRef("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    let cancel = false;
-    (async () => {
-      if (tokenFromUrl) {
-        // getProject validates the share token and establishes its cookie.
-      }
-      try {
-        const r = await api.getProject(id, tokenFromUrl);
-        if (cancel) return;
-        setProject(r.project);
-        setRole(r.role);
-        if (r.role === "owner") setMyName("Owner");
-        else {
-          const stored = preference(`guestName:${id}`);
-          if (stored) setMyName(stored);
-          else setNeedsGuestName(true);
-        }
-        const c = await api.listClips(id);
-        if (!cancel) setClips(c.clips);
-      } catch (e) {
-        setError((e as Error).message);
-      }
-    })();
-    return () => { cancel = true; };
+  const loadSnapshot = useCallback(async (signal: AbortSignal) => {
+    const project = await api.getProject(id, tokenFromUrl, signal);
+    const { clips } = await api.listClips(id, signal);
+    return { ...project, clips };
   }, [id, tokenFromUrl]);
+  const applySnapshot = useCallback((snapshot: Awaited<ReturnType<typeof loadSnapshot>>) => {
+    setProject(snapshot.project); setRole(snapshot.role); setClips(snapshot.clips);
+    const name = snapshot.role === "owner" ? "Owner" : nameInSession.current || preference(`guestName:${id}`);
+    nameInSession.current = name ?? "";
+    setMyName(name ?? ""); setNeedsGuestName(!name); setError(null);
+  }, [id]);
+  const { refresh, invalidate, reconcile } = useLiveSnapshot(loadSnapshot, applySnapshot, setError);
+  useEffect(() => { void refresh(); }, [refresh]);
 
   useEffect(() => {
     if (!project || !role) return;
-    return connectWs(
+    const close = connectWs(
       id,
       {
         name: myName || (role === "owner" ? "Owner" : "Guest"),
       },
       {
-        onOpen: () => {
-          void Promise.all([api.getProject(id), api.listClips(id)]).then(([p, c]) => { setProject(p.project); setClips(c.clips); }).catch((error: unknown) => setError(error instanceof Error ? error.message : "Couldn't refresh project"));
-        },
+        onOpen: () => { void refresh(); },
         onEvent: (e) => {
+          if (e.type !== "presence") invalidate();
           if (e.type === "clip.created") {
             setClips((arr) => (arr.some((x) => x.id === e.clip.id) ? arr : [...arr, e.clip]).sort(byOrder));
           } else if (e.type === "clip.updated") {
             setClips((arr) => arr.map((x) => (x.id === e.clip.id ? e.clip : x)).sort(byOrder));
           } else if (e.type === "clip.deleted") {
             setClips((arr) => arr.filter((x) => x.id !== e.id));
-          } else if (e.type === "presence") {
-            setPresence(e.users);
           } else if (e.type === "project.updated") {
             setProject((p) => (p ? { ...p, ...(e.project as Partial<Project>) } : p));
+          } else if (e.type === "project.deleted") {
+            nav("/");
           }
         },
       },
     );
-  }, [id, project?.id, role, myName, tokenFromUrl]);
+    return close;
+  }, [id, project?.id, role, myName, refresh, invalidate, nav]);
 
   const onGuestName = (name: string) => {
     savePreference(`guestName:${id}`, name);
+    nameInSession.current = name;
     setMyName(name);
     setNeedsGuestName(false);
   };
@@ -103,7 +93,7 @@ export function ProjectPage() {
       setUploading({ name: file.name, progress: 0 });
       try {
         const created = await api.createClip(id, { name: file.name.replace(/\.[^.]+$/, "") });
-        setClips((rows) => [...rows.filter((row) => row.id !== created.clip.id), created.clip]);
+        reconcile();
         await api.uploadClipVideo(created.clip.id, file, undefined, (pct) =>
           setUploading({ name: file.name, progress: pct }),
         );
@@ -114,12 +104,12 @@ export function ProjectPage() {
         setUploading(null);
       }
     },
-    [id, nav, uploading],
+    [id, nav, uploading, reconcile],
   );
 
   const onDeleteClip = async (clip: Clip) => {
     if (!confirm(`Delete "${clip.name}"?`)) return;
-    try { await api.deleteClip(clip.id); setClips((arr) => arr.filter((c) => c.id !== clip.id)); }
+    try { await api.deleteClip(clip.id); reconcile(); }
     catch (e) { setError((e as Error).message); }
   };
 

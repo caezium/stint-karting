@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { api } from "../lib/api";
-import type { Clip, Comment } from "../lib/types";
-import { fmtDelta, fmtLapTime } from "../lib/format";
+import type { Clip, Comment, Lap } from "../lib/types";
+import { fmtLapTime } from "../lib/format";
 import { sampleIndexAt, type ChannelKey, type ParsedTelemetry } from "@stint/shared/telemetry";
 import { cumulativeDistance, lapIndexAt, type VideoLap } from "../lib/laps";
 
@@ -13,7 +13,7 @@ import { cumulativeDistance, lapIndexAt, type VideoLap } from "../lib/laps";
  *
  *   data_time = video_time - syncOffsetSeconds
  *
- * (i.e. positive offset = data starts BEFORE the video; if your action cam
+ * (i.e. positive offset = data starts LATER in the video; if your action cam
  * began recording 3.2s before the lap timer started, offset = 3.2.)
  *
  * Two axis domains, borrowed from LapInsight's DIST/TIME toggle:
@@ -51,7 +51,7 @@ type Props = {
   /** Lap being compared against, if any. */
   referenceLapId?: string | null;
   onSeek: (t: number) => void;
-  onClipUpdated: (clip: Clip) => void;
+  onClipUpdated: (clip: Clip, laps?: Lap[]) => void;
 };
 
 import { buildTrace, type Axis, type Scope } from "../lib/traces";
@@ -101,7 +101,7 @@ export function DataPanel({
         const r = await api.uploadClipData(clip.id, file, (frac) => {
           setUploading({ name: file.name, progress: frac });
         });
-        onClipUpdated(r.clip);
+        onClipUpdated(r.clip, r.laps);
       } catch (e) {
         const err = e as Error & { docs?: string; clip?: Clip };
         setError(err.message);
@@ -120,7 +120,7 @@ export function DataPanel({
     if (!confirm("Remove the telemetry data?")) return;
     try {
       const r = await api.deleteClipData(clip.id);
-      onClipUpdated(r.clip);
+      onClipUpdated(r.clip, r.laps);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -260,14 +260,23 @@ export function DataPanel({
         <div className="flex items-center justify-between">
           <div className="text-[12px] text-foreground">
             <span className="font-medium">AIM .xrk uploaded</span>
-            <span className="text-muted-foreground"> — converter not configured</span>
+            <span className="text-muted-foreground"> — conversion pending</span>
           </div>
           {isOwner && (
+            <div className="flex items-center gap-3">
+            <button className="pill-ghost" disabled={!!uploading} onClick={async () => {
+              setUploading({ name: "Converting", progress: 0 }); setError(null);
+              try { const result = await api.convertClipData(clip.id); onClipUpdated(result.clip, result.laps); }
+              catch (error) { setError(error instanceof Error ? error.message : "Conversion failed"); }
+              finally { setUploading(null); }
+            }}>{uploading ? "Converting…" : "Convert again"}</button>
             <button onClick={onRemove} className="text-[11px] text-muted-foreground hover:text-destructive transition" title="Remove">
               ✕
             </button>
+            </div>
           )}
         </div>
+        {error && <p role="alert" className="mt-2 text-sm text-destructive">{error}</p>}
         <pre className="mt-2 text-[11px] leading-snug text-muted-foreground whitespace-pre-wrap font-mono">
 {errorDocs ??
 `AIM .xrk binaries need libxrk to convert.
@@ -616,4 +625,3 @@ function DropZone({
     </div>
   );
 }
-

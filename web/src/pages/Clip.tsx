@@ -1,3 +1,4 @@
+import { useLiveSnapshot } from "../lib/useLiveSnapshot";
 import { VideoAttachment } from "../components/VideoAttachment";
 import { preference, savePreference } from "../lib/preferences";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -44,7 +45,7 @@ export function ClipPage() {
   const [tab, setTab] = useState<RailTab>("notes");
   const [referenceLapId, setReferenceLapId] = useState<string | null>(null);
 
-  const revision = useRef(0);
+  const nameInSession = useRef("");
   const playerRef = useRef<PlayerHandle>(null);
   const tokenFromQuery = new URLSearchParams(location.search).get("t");
 
@@ -60,37 +61,22 @@ export function ClipPage() {
   const applySnapshot = useCallback((snapshot: Awaited<ReturnType<typeof api.getClipWorkspace>>) => {
     setClip(snapshot.clip); setProject(snapshot.project); setRole(snapshot.role); setActorId(snapshot.actorId);
     setComments(snapshot.comments); setLaps(snapshot.laps); setChapters(snapshot.chapters);
-    const name = snapshot.role === "owner" ? "Owner" : preference(`guestName:${snapshot.project.id}`);
+    const name = snapshot.role === "owner" ? "Owner" : nameInSession.current || preference(`guestName:${snapshot.project.id}`);
+    nameInSession.current = name ?? "";
     setMyName(name ?? ""); setNeedsGuestName(!name); setError(null);
   }, []);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    api.getClipWorkspace(id, tokenFromQuery, controller.signal).then(applySnapshot).catch((error: unknown) => {
-      if (!controller.signal.aborted) setError(error instanceof Error ? error.message : "Couldn't open clip");
-    });
-    return () => controller.abort();
-  }, [id, tokenFromQuery, applySnapshot]);
+  const loadSnapshot = useCallback((signal: AbortSignal) => api.getClipWorkspace(id, tokenFromQuery, signal), [id, tokenFromQuery]);
+  const { refresh, invalidate, reconcile } = useLiveSnapshot(loadSnapshot, applySnapshot, setError);
+  useEffect(() => { void refresh(); }, [refresh]);
 
   useEffect(() => {
     if (!project || !role) return;
-    const controller = new AbortController();
-    const refresh = async () => {
-      try {
-        while (!controller.signal.aborted) {
-          const version = revision.current;
-          const snapshot = await api.getClipWorkspace(id, null, controller.signal);
-          if (controller.signal.aborted) return;
-          if (version !== revision.current) continue;
-          applySnapshot(snapshot); return;
-        }
-      } catch (error) { if (!controller.signal.aborted) setError(error instanceof Error ? error.message : "Couldn't refresh clip"); }
-    };
     const close = connectWs(project.id, { name: myName || (role === "owner" ? "Owner" : "Guest") }, {
       onOpen: () => { void refresh(); },
       onEvent: (e) => {
         if (e.type === "presence") { setPresence(e.users); return; }
-        revision.current++;
+        invalidate();
         if ((e.type === "comment.created" || e.type === "comment.updated") && e.comment.clipId === id) {
           setComments((rows) => [...rows.filter((row) => row.id !== e.comment.id), e.comment]);
         } else if (e.type === "comment.deleted" && e.clipId === id) {
@@ -100,10 +86,11 @@ export function ClipPage() {
         else if (e.type === "chapters.changed" && e.clipId === id) setChapters(e.chapters);
         else if (e.type === "project.updated") setProject((previous) => previous ? { ...previous, ...e.project } : previous);
         else if (e.type === "clip.deleted" && e.id === id) nav(`/p/${project.id}`);
+        else if (e.type === "project.deleted") nav("/");
       },
     });
-    return () => { controller.abort(); close(); };
-  }, [id, project?.id, role, myName, nav, applySnapshot]);
+    return close;
+  }, [id, project?.id, role, myName, nav, refresh, invalidate]);
 
   const onSeek = useCallback((t: number) => playerRef.current?.seek(t), []);
 
@@ -122,44 +109,44 @@ export function ClipPage() {
 
   const markLap = useCallback(async () => {
     try {
-      const r = await api.markLap(id, playerRef.current?.el?.currentTime ?? currentTime);
-      setLaps(r.laps);
+      await api.markLap(id, playerRef.current?.el?.currentTime ?? currentTime);
+      reconcile();
       setTab("laps");
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [id, currentTime]);
+  }, [id, currentTime, reconcile]);
 
   const detectLaps = useCallback(async () => {
     try {
-      const r = await api.detectLaps(id);
-      setLaps(r.laps);
+      await api.detectLaps(id);
+      reconcile();
       setTab("laps");
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [id]);
+  }, [id, reconcile]);
 
   const deleteLap = useCallback(async (lapId: string) => {
     try {
-      const r = await api.deleteLap(id, lapId);
-      setLaps(r.laps);
+      await api.deleteLap(id, lapId);
+      reconcile();
       setReferenceLapId((cur) => (cur === lapId ? null : cur));
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [id]);
+  }, [id, reconcile]);
 
   const clearLaps = useCallback(async () => {
     if (!confirm("Delete every lap on this clip?")) return;
     try {
-      const r = await api.clearLaps(id);
-      setLaps(r.laps);
+      await api.clearLaps(id);
+      reconcile();
       setReferenceLapId(null);
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [id]);
+  }, [id, reconcile]);
 
   const addChapter = useCallback(async () => {
     const title = prompt("Chapter name");
@@ -173,22 +160,22 @@ export function ClipPage() {
       return;
     }
     try {
-      const r = await api.createChapter(id, { title, startT: start, endT: end });
-      setChapters(r.chapters);
+      await api.createChapter(id, { title, startT: start, endT: end });
+      reconcile();
       setTab("laps");
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [id, currentTime, videoDuration]);
+  }, [id, currentTime, videoDuration, reconcile]);
 
   const deleteChapter = useCallback(async (chapterId: string) => {
     try {
-      const r = await api.deleteChapter(id, chapterId);
-      setChapters(r.chapters);
+      await api.deleteChapter(id, chapterId);
+      reconcile();
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [id]);
+  }, [id, reconcile]);
 
   const beginNote = useCallback((at?: number) => {
     const time = at ?? playerRef.current?.el?.currentTime ?? currentTime;
@@ -246,36 +233,33 @@ export function ClipPage() {
   const onGuestName = (name: string) => {
     if (!project) return;
     savePreference(`guestName:${project.id}`, name);
+    nameInSession.current = name;
     setMyName(name);
     setNeedsGuestName(false);
   };
 
   const postComment = async (body: string, t: number | null, parentCommentId: string | null = null) => {
-    const r = await api.createComment(id, { t, body, authorName: myName, parentCommentId });
-    revision.current++;
-    setComments((rows) => [...rows.filter((c) => c.id !== r.comment.id), r.comment]);
+    await api.createComment(id, { t, body, authorName: myName, parentCommentId });
+    reconcile();
   };
   const postVoiceComment = async (
     body: string,
     t: number | null,
     voice: { blob: Blob; mime: string; durationMs: number; peaks: number[]; transcript?: string },
   ) => {
-    const r = await api.createVoiceComment(id, { t, body, authorName: myName }, voice.blob, voice.durationMs / 1000, voice.peaks, voice.transcript);
-    revision.current++;
-    setComments((rows) => [...rows.filter((c) => c.id !== r.comment.id), r.comment]);
+    await api.createVoiceComment(id, { t, body, authorName: myName }, voice.blob, voice.durationMs / 1000, voice.peaks, voice.transcript);
+    reconcile();
   };
   const updateComment = async (
     commentId: string,
     patch: { body?: string; resolved?: boolean; statusTag?: "done" | "important" | null },
   ) => {
-    const r = await api.updateComment(id, commentId, patch);
-    revision.current++;
-    setComments((rows) => rows.map((c) => c.id === r.comment.id ? r.comment : c));
+    await api.updateComment(id, commentId, patch);
+    reconcile();
   };
   const deleteComment = async (commentId: string) => {
-    const r = await api.deleteComment(id, commentId);
-    revision.current++;
-    setComments((rows) => rows.filter((c) => !r.deletedIds.includes(c.id)));
+    await api.deleteComment(id, commentId);
+    reconcile();
   };
 
   if (error && !clip) {
@@ -349,7 +333,7 @@ export function ClipPage() {
         {/* Left column: stacked player (rounded) + data panel beneath */}
         <div className="flex flex-col min-h-0 min-w-0 gap-2">
         <div className="relative flex-1 min-h-0 rounded-xl overflow-hidden bg-black">
-          {role === "owner" && <VideoAttachment clip={clip} onUpdated={setClip} onError={setError} />}
+          {role === "owner" && <VideoAttachment clip={clip} onUpdated={reconcile} onError={setError} />}
           {!clip.videoAvailable && clip.videoFilename && <div className="absolute bottom-3 left-3 z-30 text-sm text-warning">The saved video file is missing. Your annotations are still here.</div>}
           <Player
             ref={playerRef}
@@ -377,7 +361,7 @@ export function ClipPage() {
             laps={videoLaps}
             referenceLapId={referenceLapId}
             onSeek={onSeek}
-            onClipUpdated={setClip}
+            onClipUpdated={reconcile}
           />
         </div>
         </div>
@@ -494,8 +478,8 @@ function ExportDialog({ clipId, onClose }: { clipId: string; onClose: () => void
             <span>Include resolved comments</span>
           </label>
           <div className="grid grid-cols-1 gap-2">
-            <ExportLink href={api.fcpxmlUrl(clipId, includeResolved)} title="FCPXML" sub="Final Cut Pro · Resolve · Premiere XML" />
-            <ExportLink href={api.csvUrl(clipId, includeResolved)} title="Premiere CSV" sub="Marker import" />
+            <ExportLink href={api.fcpxmlUrl(clipId, includeResolved)} title="FCPXML" sub="Final Cut Pro XML 1.10" />
+            <ExportLink href={api.csvUrl(clipId, includeResolved)} title="Marker CSV" sub="Frame-accurate non-drop timecode" />
             <ExportLink href={api.txtUrl(clipId, includeResolved)} title="Plain text" sub="Threaded dump" />
           </div>
         </div>

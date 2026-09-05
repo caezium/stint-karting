@@ -16,14 +16,18 @@
     "clean": "node scripts/clean.mjs",
     "test": "node --import tsx --test tests/*.test.ts",
     "pretest": "npm run build -w shared",
-    "test:browser": "npm run build && playwright test"
+    "test:browser": "npm run build && playwright test",
+    "doctor": "node scripts/admin.mjs doctor",
+    "backup": "node scripts/admin.mjs backup",
+    "access": "node scripts/admin.mjs access",
+    "import": "node scripts/import.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.63.0",
     "concurrently": "^10.0.5"
   },
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.16.0"
   },
   "type": "module"
 }

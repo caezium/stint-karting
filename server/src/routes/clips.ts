@@ -1,10 +1,10 @@
-import { Router, type Request } from "express";
+import { Router, type Request, type Response } from "express";
 import { nanoid } from "nanoid";
 import { readFileSync, statSync } from "node:fs";
 import { extname, join } from "node:path";
 import { db, transaction, type ClipRow, type LapRow } from "../db.js";
 import { authProject, authClip, getClipById, requireAuth, requireOwner } from "../auth.js";
-import { upload, filePath, clipFiles, telemetryFiles, queueRemoval, flushRemovals } from "../files.js";
+import { upload, stageStoredFile, type Upload, clipFiles, telemetryFiles, queueRemoval, flushRemovals } from "../files.js";
 import { streamMedia } from "../media.js";
 import { broadcast } from "../ws.js";
 import { wireClip, wireLaps } from "../wire.js";
@@ -38,7 +38,14 @@ clipsRouter.get("/", authProject, requireAuth, (req, res) => {
   res.json({ clips: rows.map(wireClip) });
 });
 clipsRouter.post("/", authProject, requireOwner, (req, res) => {
-  const id = nanoid(12);
+  const importKey = req.get("Idempotency-Key");
+  if (importKey && !/^[\w-]{24}$/.test(importKey)) throw new HttpError(400, "Invalid creation key");
+  const existing = importKey ? getClipById(importKey) : null;
+  if (existing) {
+    if (existing.project_id !== req.auth!.project.id) throw new HttpError(409, "Creation key belongs to another project");
+    res.json({ clip: wireClip(existing) }); return;
+  }
+  const id = importKey ?? nanoid(12);
   const name = cleanText(req.body?.name, "Untitled clip", 200);
   const { next } = db.prepare("SELECT COALESCE(MAX(sort_order), 0) + 1 AS next FROM clips WHERE project_id = ?").get(req.auth!.project.id) as { next: number };
   db.prepare("INSERT INTO clips (id, project_id, name, sort_order) VALUES (?, ?, ?, ?)").run(id, req.auth!.project.id, name, next);
@@ -81,7 +88,7 @@ clipMediaRouter.post("/:id/video", authClip, requireOwner, upload("video", async
   });
   res.json({ ok: true, clip: pushClip(currentClip(req)) });
 }));
-clipMediaRouter.post("/:id/data", authClip, requireOwner, upload("data", async (session, req, res) => {
+async function ingestData(session: Upload, req: Request, res: Response) {
   let csv = session.file.path;
   const binary = isXrkExtension(session.file.originalname);
   if (binary) {
@@ -112,7 +119,14 @@ clipMediaRouter.post("/:id/data", authClip, requireOwner, upload("data", async (
   });
   const fresh = currentClip(req);
   res.json({ ok: true, clip: pushClip(fresh), laps: pushLaps(fresh), lapsDetected: detected });
-}));
+}
+clipMediaRouter.post("/:id/data", authClip, requireOwner, upload("data", ingestData));
+clipMediaRouter.post("/:id/data/convert", authClip, requireOwner, async (req, res) => {
+  const filename = req.clip!.data_source_filename ?? req.clip!.data_filename;
+  if (!filename || !isXrkExtension(filename)) throw new HttpError(422, "No original logger file is attached");
+  const session = stageStoredFile("telemetry", filename);
+  try { await ingestData(session, req, res); } finally { session.cleanup(); }
+});
 clipMediaRouter.get("/:id/data", authClip, requireAuth, (req, res) => {
   streamMedia(req, res, "telemetry", req.clip!.data_filename, req.clip!.data_mime ?? "text/csv");
 });

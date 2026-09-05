@@ -1,3 +1,4 @@
+import type { Lap } from "@stint/shared";
 /**
  * Lap extraction from telemetry.
  *
@@ -85,4 +86,18 @@ export function plausibleLaps(laps: DerivedLap[]): DerivedLap[] {
     const dt = lapTime(l);
     return dt === null || dt >= 1;
   });
+}
+
+/** Classify complete boundary sets once, for API, charts and exports. */
+export function classifyLaps(boundaries: Omit<Lap, "lapTime" | "isSuspicious" | "isBest">[]): Lap[] {
+  const sorted = [...boundaries].sort((a, b) => a.startT - b.startT);
+  // A reset interrupts the preceding interval; it isn't a finish-line crossing.
+  const interrupted = new Set(sorted.filter((_lap, i) => sorted[i + 1]?.isOutLap).map((lap) => lap.id));
+  const timed = sorted.map((lap) => ({ ...lap, lapTime: lap.endT === null || interrupted.has(lap.id) ? null : lap.endT - lap.startT }));
+  const times = timed.filter((lap) => !lap.isOutLap).map((lap) => lap.lapTime)
+    .filter((time): time is number => time !== null && Number.isFinite(time) && time > 0).sort((a, b) => a - b);
+  const median = times.length ? (times[Math.floor((times.length - 1) / 2)]! + times[Math.floor(times.length / 2)]!) / 2 : null;
+  const classified = timed.map((lap) => ({ ...lap, isSuspicious: !lap.isOutLap && times.length >= 4 && median !== null && lap.lapTime !== null && lap.lapTime < median * 0.85 }));
+  const best = classified.reduce((minimum, lap) => !lap.isOutLap && !lap.isSuspicious && lap.lapTime !== null && lap.lapTime > 0 ? Math.min(minimum, lap.lapTime) : minimum, Infinity);
+  return classified.map((lap) => ({ ...lap, isBest: !lap.isOutLap && !lap.isSuspicious && Number.isFinite(best) && lap.lapTime === best }));
 }

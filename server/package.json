@@ -10,12 +10,12 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@stint/shared": "*",
     "cookie-parser": "^1.4.7",
     "express": "^5.2.1",
     "multer": "^2.3.0",
-    "nanoid": "^5.1.11",
-    "ws": "^8.18.0",
-    "@stint/shared": "*"
+    "nanoid": "^6.0.1",
+    "ws": "^8.18.0"
   },
   "devDependencies": {
     "@types/cookie-parser": "^1.4.7",
