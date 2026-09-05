@@ -21,6 +21,7 @@
 
 export type DerivedLap = {
   lapNumber: number;
+  isOutLap: boolean;
   /** Data-time seconds at the start of this lap. */
   startT: number;
   /** Data-time seconds at the end. null when the lap never completed. */
@@ -31,7 +32,7 @@ export type DerivedLap = {
  * @param t      Sample times (data time, monotonic, starting at 0).
  * @param lapCol The `lap` channel samples, one per t. Non-finite entries are skipped.
  */
-export function derivedLapsFromCounter(t: Float32Array, lapCol: Float32Array): DerivedLap[] {
+export function derivedLapsFromCounter(t: Float64Array, lapCol: Float64Array): DerivedLap[] {
   const n = Math.min(t.length, lapCol.length);
   if (n < 2) return [];
 
@@ -41,7 +42,8 @@ export function derivedLapsFromCounter(t: Float32Array, lapCol: Float32Array): D
   for (let i = 0; i < n; i++) {
     const raw = lapCol[i];
     if (typeof raw !== "number" || !Number.isFinite(raw)) continue;
-    const v = Math.round(raw);
+    if (!Number.isInteger(raw) || raw < 0) continue;
+    const v = raw;
     if (prev === null || v !== prev) {
       // A counter that jumps backwards means the logger wrapped or a new
       // session got concatenated. Treat it as a fresh boundary regardless.
@@ -60,7 +62,7 @@ export function derivedLapsFromCounter(t: Float32Array, lapCol: Float32Array): D
     // so it's incomplete — the driver was mid-lap when recording stopped.
     const endT = next ? t[next.index]! : null;
     if (endT !== null && endT <= startT) continue; // degenerate, skip
-    laps.push({ lapNumber: cur.value, startT, endT });
+    laps.push({ lapNumber: cur.value, startT, endT, isOutLap: m === 0 || cur.value < marks[m - 1]!.value });
   }
   return laps;
 }

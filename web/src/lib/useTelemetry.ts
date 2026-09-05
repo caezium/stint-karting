@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
-import { parseTelemetryClient, type ParsedTelemetry } from "./telemetry";
+import { parseTelemetryCsv, type ParsedTelemetry } from "@stint/shared/telemetry";
 import type { Clip } from "./types";
 
 /**
  * Fetch + parse a clip's telemetry CSV once, for everyone who needs it.
  *
  * The charts, the track map, and the distance axis all want the same
- * Float32Arrays at full sample rate. Parsing a 55k-row CSV three times over
+ * Float64Arrays at full sample rate. Parsing a 55k-row CSV three times over
  * would be silly, so the clip page owns one parse and passes it down.
  */
 export function useTelemetry(clip: Clip | null): {
@@ -22,36 +22,38 @@ export function useTelemetry(clip: Clip | null): {
   const clipId = clip?.id ?? null;
   const dataFile = clip?.data?.filename ?? null;
   // An unconverted .xrk has no CSV to read — don't bother fetching.
-  const parseable = clip?.data && clip.data.format !== "aim_xrk_unconverted";
+  const parseable = !!clip?.data && clip.data.format !== "aim_xrk_unconverted";
 
   useEffect(() => {
     if (!clipId || !dataFile || !parseable) {
       setParsed(null);
+      setLoading(false);
       setError(null);
       return;
     }
-    let cancel = false;
+    const controller = new AbortController();
+    setParsed(null);
     setLoading(true);
     setError(null);
-    fetch(api.clipDataUrl(clipId), { credentials: "include" })
+    fetch(api.clipDataUrl(clipId), { credentials: "include", signal: controller.signal })
       .then((r) => {
         if (!r.ok) throw new Error(`${r.status}`);
         return r.text();
       })
       .then((text) => {
-        if (cancel) return;
-        setParsed(parseTelemetryClient(text));
+        if (controller.signal.aborted) return;
+        setParsed(parseTelemetryCsv(text));
       })
-      .catch(() => {
-        if (!cancel) {
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
           setParsed(null);
-          setError("Couldn't load telemetry CSV");
+          setError(error instanceof Error ? error.message : "Couldn't load telemetry CSV");
         }
       })
       .finally(() => {
-        if (!cancel) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
-    return () => { cancel = true; };
+    return () => controller.abort();
   }, [clipId, dataFile, parseable]);
 
   return { parsed, loading, error };

@@ -5,15 +5,17 @@
   "description": "Brutalist video review for race clips. Project \u2192 clip \u2192 frame-pinned threaded comments. Local-first, no SaaS.",
   "workspaces": [
     "server",
-    "web"
+    "web",
+    "shared"
   ],
   "scripts": {
-    "dev": "concurrently -k -n server,web -c blue,magenta \"npm:dev -w server\" \"npm:dev -w web\"",
-    "build": "npm run build -w web && npm run build -w server",
+    "dev": "npm run build -w shared && concurrently -k -n shared,server,web \"npm:dev -w shared\" \"npm:dev -w server\" \"npm:dev -w web\"",
+    "build": "npm run build -w shared && npm run build -w web && npm run build -w server",
     "start": "npm run build && npm start -w server",
-    "typecheck": "npm run typecheck -w server && npm run typecheck -w web",
+    "typecheck": "npm run build -w shared && npm run typecheck -w server && npm run typecheck -w web",
     "clean": "node scripts/clean.mjs",
-    "test": "node --import tsx --test tests/*.test.ts"
+    "test": "node --import tsx --test tests/*.test.ts",
+    "pretest": "npm run build -w shared"
   },
   "devDependencies": {
     "concurrently": "^10.0.5"

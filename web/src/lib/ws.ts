@@ -1,19 +1,7 @@
-import type { Comment, Clip, PresenceUser, Lap, Chapter } from "./types";
-
-type Event =
-  | { type: "clip.created"; clip: Clip }
-  | { type: "clip.updated"; clip: Clip }
-  | { type: "clip.deleted"; id: string }
-  | { type: "comment.created"; comment: Comment }
-  | { type: "comment.updated"; comment: Comment }
-  | { type: "comment.deleted"; id: string; clipId: string }
-  | { type: "project.updated"; project: Record<string, unknown> }
-  | { type: "laps.changed"; clipId: string; laps: Lap[] }
-  | { type: "chapters.changed"; clipId: string; chapters: Chapter[] }
-  | { type: "presence"; users: PresenceUser[] };
+import type { ServerEvent } from "@stint/shared";
 
 export type WsHandlers = {
-  onEvent: (e: Event) => void;
+  onEvent: (e: ServerEvent) => void;
   onOpen?: () => void;
   onClose?: () => void;
 };
@@ -41,7 +29,7 @@ export function connectWs(
     };
     ws.onmessage = (ev) => {
       try {
-        const e = JSON.parse(ev.data) as Event;
+        const e = JSON.parse(ev.data) as ServerEvent;
         handlers.onEvent(e);
       } catch {
         /* noop */

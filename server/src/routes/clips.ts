@@ -8,11 +8,11 @@ import { upload, filePath, clipFiles, telemetryFiles, queueRemoval, flushRemoval
 import { streamMedia } from "../media.js";
 import { broadcast } from "../ws.js";
 import { wireClip, wireLaps } from "../wire.js";
-import { redetectLaps } from "./laps.js";
+import { replaceDetectedLaps, removeTelemetryLaps } from "../lap-store.js";
 import { cleanText } from "../text.js";
 import { object, number, text } from "../validation.js";
 import { HttpError } from "../http.js";
-import { parseTelemetryCsv, summariseChannels } from "../telemetry.js";
+import { parseTelemetryCsv, summariseChannels } from "@stint/shared/telemetry";
 import { convertXrk, isXrkExtension } from "../xrk.js";
 import { probeVideo } from "../probe.js";
 
@@ -97,7 +97,8 @@ clipMediaRouter.post("/:id/data", authClip, requireOwner, upload("data", async (
       return;
     }
   }
-  const parsed = parseTelemetryCsv(readFileSync(csv, "utf8"));
+  let parsed;
+  try { parsed = parseTelemetryCsv(readFileSync(csv, "utf8")); } catch (error) { throw new HttpError(400, error instanceof Error ? error.message : "Invalid telemetry CSV"); }
   if (parsed.rowCount === 0 || parsed.channels.length === 0) throw new HttpError(400, "No telemetry rows and recognized channels found");
   const clip = currentClip(req);
   const size = statSync(csv).size;
@@ -107,7 +108,7 @@ clipMediaRouter.post("/:id/data", authClip, requireOwner, upload("data", async (
     db.prepare(`UPDATE clips SET data_filename = ?, data_source_filename = ?, data_mime = 'text/csv', data_size = ?, data_format = ?, data_row_count = ?, data_duration_seconds = ?, data_channels_json = ? WHERE id = ?`)
       .run(filename, source, size, parsed.format, parsed.rowCount, parsed.duration, JSON.stringify(summariseChannels(parsed.channels)), clip.id);
     queueRemoval(telemetryFiles(clip));
-    return redetectLaps(currentClip(req));
+    return replaceDetectedLaps(clip.id, parsed);
   });
   const fresh = currentClip(req);
   res.json({ ok: true, clip: pushClip(fresh), laps: pushLaps(fresh), lapsDetected: detected });
@@ -126,8 +127,7 @@ clipMediaRouter.delete("/:id/data", authClip, requireOwner, (req, res) => {
   const clip = req.clip!;
   transaction(() => {
     queueRemoval(telemetryFiles(clip));
-    db.prepare("DELETE FROM laps WHERE clip_id = ? AND source = 'telemetry'").run(clip.id);
-    db.prepare("UPDATE laps SET start_t = start_t + ?, end_t = end_t + ? WHERE clip_id = ?").run(clip.data_sync_offset_seconds, clip.data_sync_offset_seconds, clip.id);
+    removeTelemetryLaps(clip);
     db.prepare(`UPDATE clips SET data_filename = NULL, data_source_filename = NULL, data_mime = NULL, data_size = NULL, data_format = NULL, data_row_count = NULL, data_duration_seconds = NULL, data_channels_json = NULL, data_sync_offset_seconds = 0 WHERE id = ?`).run(clip.id);
   });
   flushRemovals();

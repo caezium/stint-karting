@@ -12,7 +12,7 @@ with share links, comments, voice notes, laps, chapters and editing exports.
 - [x] Safe application startup, explicit data location, migrations and test harness.
 - [x] Transactional file ownership, validated uploads, cleanup and media streaming.
 - [ ] Guest identity, consistent HTTP/WebSocket authentication and resilient UI updates.
-- [ ] One telemetry parser and one lap-boundary model, shared contracts and chart calculations.
+- [x] One telemetry parser and one lap-boundary model, shared contracts and chart calculations.
 - [ ] Recording/player/map lifetimes and complete error feedback.
 - [ ] Accurate exports, bounded XRK conversion, dependency updates and documentation.
 - [ ] Independent review, regression tests, browser verification and final saved changes.
@@ -35,3 +35,12 @@ multipart request. HTTP mutation results update comment state immediately.
 Typecheck/build pass; integration probes cover atomic replacement, two guests
 with identical names, denied audio overwrite, voice rollback, cookie-authenticated
 WebSockets, range requests, invalid input and complete media cleanup.
+
+Unit 3: Shared workspace owns CSV interpretation and API/event contracts. GPS
+and timelines retain Float64 precision; aliases match exact normalized names,
+units convert once, quoting is supported and reversed/duplicate times are
+rejected. All 15 saved CSVs (883,393 samples) parsed successfully. Lap-store
+operations own complete ordered boundary sets and preserve manual crossings.
+DataPanel is split into chart rendering and pure trace calculations; replacing
+telemetry is available without removing the old attachment first. Seven test
+groups, typecheck and build pass, including numerical GPS/interpolation tests.

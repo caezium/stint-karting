@@ -2,9 +2,12 @@
 
 import type { ProjectRow, ClipRow, CommentRow, LapRow, ChapterRow } from "./db.js";
 
-export type Role = "owner" | "guest";
+import type { Project, Clip, Comment, Lap, Chapter, Role, ClipDataSummary } from "@stint/shared";
+import { existsSync } from "node:fs";
+import { filePath } from "./files.js";
+export type { Role } from "@stint/shared";
 
-export function wireProject(p: ProjectRow, role: Role) {
+export function wireProject(p: ProjectRow, role: Role): Project {
   return {
     id: p.id,
     name: p.name,
@@ -14,7 +17,7 @@ export function wireProject(p: ProjectRow, role: Role) {
   };
 }
 
-export function wireClip(c: ClipRow) {
+export function wireClip(c: ClipRow): Clip {
   return {
     id: c.id,
     projectId: c.project_id,
@@ -23,6 +26,10 @@ export function wireClip(c: ClipRow) {
     videoMime: c.video_mime,
     videoSize: c.video_size,
     videoDurationSeconds: c.video_duration_seconds,
+    videoFrameRate: c.video_fps_num && c.video_fps_den ? { numerator: c.video_fps_num, denominator: c.video_fps_den } : null,
+    videoWidth: c.video_width,
+    videoHeight: c.video_height,
+    videoAvailable: !!c.video_filename && existsSync(filePath("video", c.video_filename)),
     thumbFilename: c.thumb_filename,
     workflowStatus: c.workflow_status as "review" | "rework" | "done",
     sortOrder: c.sort_order,
@@ -35,7 +42,7 @@ export function wireClip(c: ClipRow) {
           rowCount: c.data_row_count ?? 0,
           duration: c.data_duration_seconds ?? 0,
           syncOffsetSeconds: c.data_sync_offset_seconds,
-          channels: c.data_channels_json ? (JSON.parse(c.data_channels_json) as Array<Record<string, unknown>>) : [],
+          channels: c.data_channels_json ? (JSON.parse(c.data_channels_json) as ClipDataSummary["channels"]) : [],
         }
       : null,
     createdAt: c.created_at,
@@ -60,21 +67,21 @@ export function wireClip(c: ClipRow) {
  *
  * Being *slower* than the median is never suspicious; that's just traffic.
  */
-export function wireLaps(rows: LapRow[]) {
+export function wireLaps(rows: LapRow[]): Lap[] {
   const sorted = [...rows].sort((a, b) => a.start_t - b.start_t);
   const timeOf = (l: LapRow) => (l.end_t === null ? null : l.end_t - l.start_t);
 
   // Median over completed, non-out laps.
   const times = sorted
-    .slice(1)
+    .filter((l) => !l.is_out_lap)
     .map(timeOf)
     .filter((x): x is number => x !== null && Number.isFinite(x) && x > 0)
     .sort((a, b) => a - b);
-  const median = times.length > 0 ? times[Math.floor(times.length / 2)]! : null;
+  const median = times.length > 0 ? (times[Math.floor((times.length - 1) / 2)]! + times[Math.floor(times.length / 2)]!) / 2 : null;
   const floor = median === null ? null : median * 0.85;
 
   const suspicious = (l: LapRow, i: number): boolean => {
-    if (i === 0) return false; // the out lap is already tagged as such
+    if (l.is_out_lap) return false; // the out lap is already tagged as such
     const dt = timeOf(l);
     // Needs at least a few laps before a median means anything.
     if (dt === null || floor === null || times.length < 4) return false;
@@ -82,7 +89,7 @@ export function wireLaps(rows: LapRow[]) {
   };
 
   const eligible = sorted
-    .map((l, i) => (i === 0 || suspicious(l, i) ? null : timeOf(l)))
+    .map((l, i) => (l.is_out_lap || suspicious(l, i) ? null : timeOf(l)))
     .filter((x): x is number => x !== null && Number.isFinite(x) && x > 0);
   const best = eligible.length > 0 ? Math.min(...eligible) : null;
 
@@ -99,16 +106,16 @@ export function wireLaps(rows: LapRow[]) {
       lapTime: dt,
       source: l.source as "telemetry" | "manual",
       /** Logging began mid-lap; the elapsed time is real but isn't a lap time. */
-      isOutLap: i === 0,
+      isOutLap: l.is_out_lap === 1,
       /** Far quicker than the median — almost certainly a beacon/counter fault. */
       isSuspicious: sus,
-      isBest: i > 0 && !sus && best !== null && dt !== null && dt === best,
+      isBest: !l.is_out_lap && !sus && best !== null && dt !== null && dt === best,
       createdAt: l.created_at,
     };
   });
 }
 
-export function wireChapter(c: ChapterRow) {
+export function wireChapter(c: ChapterRow): Chapter {
   return {
     id: c.id,
     clipId: c.clip_id,
@@ -120,7 +127,7 @@ export function wireChapter(c: ChapterRow) {
   };
 }
 
-export function wireComment(c: CommentRow) {
+export function wireComment(c: CommentRow): Comment {
   return {
     id: c.id,
     clipId: c.clip_id,

@@ -58,7 +58,8 @@ projectsRouter.patch("/:id", authProject, requireAuth, requireOwner, (req, res) 
     db.prepare(`UPDATE projects SET ${sets.join(", ")} WHERE id = ?`).run(...vals);
   }
   const fresh = getProjectById(req.auth!.project.id)!;
-  broadcast(fresh.id, { type: "project.updated", project: wireProject(fresh, "guest") });
+  const { shareToken: _token, ...publicProject } = wireProject(fresh, "guest");
+  broadcast(fresh.id, { type: "project.updated", project: publicProject });
   res.json({ project: wireProject(fresh, "owner") });
 });
 

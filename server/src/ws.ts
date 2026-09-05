@@ -15,19 +15,9 @@ type Client = {
 
 const clients = new Map<string, Set<Client>>(); // projectId -> clients
 
-export type WsBroadcast =
-  | { type: "clip.created"; clip: unknown }
-  | { type: "clip.updated"; clip: unknown }
-  | { type: "clip.deleted"; id: string }
-  | { type: "comment.created"; comment: unknown }
-  | { type: "comment.updated"; comment: unknown }
-  | { type: "comment.deleted"; id: string; clipId: string }
-  | { type: "project.updated"; project: unknown }
-  | { type: "laps.changed"; clipId: string; laps: unknown[] }
-  | { type: "chapters.changed"; clipId: string; chapters: unknown[] }
-  | { type: "presence"; users: { id: string; name: string; role: string }[] };
+import type { ServerEvent } from "@stint/shared";
 
-export function broadcast(projectId: string, payload: WsBroadcast) {
+export function broadcast(projectId: string, payload: ServerEvent) {
   const set = clients.get(projectId);
   if (!set) return;
   const msg = JSON.stringify(payload);

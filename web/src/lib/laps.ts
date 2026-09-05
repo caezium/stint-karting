@@ -104,9 +104,9 @@ export function nextLapStart(laps: VideoLap[], videoT: number): number | null {
  * Returns a same-length array so it indexes exactly like the sample arrays.
  * Gaps (a dropped fix) contribute zero rather than a jump to null island.
  */
-export function cumulativeDistance(lat: Float32Array, lon: Float32Array): Float32Array {
+export function cumulativeDistance(lat: Float64Array, lon: Float64Array): Float64Array {
   const n = Math.min(lat.length, lon.length);
-  const out = new Float32Array(n);
+  const out = new Float64Array(n);
   if (n === 0) return out;
   const R = 6371000; // mean Earth radius, metres
   const rad = Math.PI / 180;
@@ -130,7 +130,8 @@ export function cumulativeDistance(lat: Float32Array, lon: Float32Array): Float3
       // not a teleport. Skip it rather than poisoning the whole axis.
       if (step < 200) acc += step;
     }
-    if (valid) { prevLat = la; prevLon = lo; }
+    prevLat = valid ? la : NaN;
+    prevLon = valid ? lo : NaN;
     out[i] = acc;
   }
   return out;

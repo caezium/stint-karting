@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { sampleIndexAt, type ParsedTelemetry } from "../lib/telemetry";
+import { sampleIndexAt, type ParsedTelemetry } from "@stint/shared/telemetry";
 import type { VideoLap } from "../lib/laps";
 import { lapIndexAt } from "../lib/laps";
 
@@ -301,7 +301,7 @@ export function TrackMap({ parsed, offset, currentTime, laps, isolateLapId, onSe
   );
 }
 
-function minOf(a: Float32Array, from: number, to: number): number {
+function minOf(a: Float64Array, from: number, to: number): number {
   let m = Infinity;
   for (let i = from; i <= to && i < a.length; i++) {
     const v = a[i];
@@ -310,7 +310,7 @@ function minOf(a: Float32Array, from: number, to: number): number {
   return Number.isFinite(m) ? m : 0;
 }
 
-function maxOf(a: Float32Array, from: number, to: number): number {
+function maxOf(a: Float64Array, from: number, to: number): number {
   let m = -Infinity;
   for (let i = from; i <= to && i < a.length; i++) {
     const v = a[i];

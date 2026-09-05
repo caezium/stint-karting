@@ -14,7 +14,8 @@
     "express": "^5.2.1",
     "multer": "^2.3.0",
     "nanoid": "^5.1.11",
-    "ws": "^8.18.0"
+    "ws": "^8.18.0",
+    "@stint/shared": "*"
   },
   "devDependencies": {
     "@types/cookie-parser": "^1.4.7",

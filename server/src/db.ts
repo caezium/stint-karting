@@ -170,6 +170,7 @@ export type LapRow = {
   start_t: number;
   end_t: number | null;
   source: string;
+  is_out_lap: number;
   created_at: string;
 };
 
@@ -205,16 +206,31 @@ export type CommentRow = {
 };
 
 /** Synchronous operations either commit together or leave the prior state intact. */
+let transactionDepth = 0;
 export function transaction<T>(operation: () => T): T {
-  db.exec("BEGIN IMMEDIATE");
+  const level = ++transactionDepth;
+  const savepoint = `stint_${level}`;
   try {
-    const result = operation();
-    db.exec("COMMIT");
-    return result;
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  }
+    db.exec(level === 1 ? "BEGIN IMMEDIATE" : `SAVEPOINT ${savepoint}`);
+    try {
+      const result = operation();
+      db.exec(level === 1 ? "COMMIT" : `RELEASE ${savepoint}`);
+      return result;
+    } catch (error) {
+      if (level === 1) db.exec("ROLLBACK");
+      else { db.exec(`ROLLBACK TO ${savepoint}`); db.exec(`RELEASE ${savepoint}`); }
+      throw error;
+    }
+  } finally { transactionDepth--; }
 }
 
 db.exec(`CREATE TABLE IF NOT EXISTS file_gc (kind TEXT NOT NULL, filename TEXT NOT NULL, PRIMARY KEY (kind, filename))`);
+
+// Preserve the old first-logger-block classification once, without reclassifying
+// a manually marked first crossing as an incomplete out lap.
+if (!db.prepare("PRAGMA table_info(laps)").all().some((c) => c.name === "is_out_lap")) {
+  transaction(() => {
+    db.exec("ALTER TABLE laps ADD COLUMN is_out_lap INTEGER NOT NULL DEFAULT 0");
+    db.exec("UPDATE laps SET is_out_lap = 1 WHERE source = 'telemetry' AND start_t = (SELECT MIN(other.start_t) FROM laps other WHERE other.clip_id = laps.clip_id)");
+  });
+}
