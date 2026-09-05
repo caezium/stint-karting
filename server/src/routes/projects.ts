@@ -1,8 +1,9 @@
+import { clipFiles, queueRemoval, flushRemovals } from "../files.js";
 import { param } from "../http.js";
 import { Router } from "express";
 import { nanoid } from "nanoid";
-import { db, type ProjectRow } from "../db.js";
-import { authProject, getProjectById, requireAuth, requireOwner } from "../auth.js";
+import { db, transaction, type ProjectRow, type ClipRow } from "../db.js";
+import { authProject, getProjectById, cookieOptions, establishGuest, requireAuth, requireOwner } from "../auth.js";
 import { broadcast } from "../ws.js";
 import { wireProject } from "../wire.js";
 import { cleanText, limitText } from "../text.js";
@@ -24,11 +25,7 @@ projectsRouter.post("/", (req, res) => {
     `INSERT INTO projects (id, name, description, owner_key, share_token) VALUES (?, ?, ?, ?, ?)`,
   ).run(id, name, description, ownerKey, shareToken);
 
-  res.cookie(`owner_${id}`, ownerKey, {
-    httpOnly: false,
-    sameSite: "lax",
-    maxAge: 1000 * 60 * 60 * 24 * 365,
-  });
+  res.cookie(`owner_${id}`, ownerKey, cookieOptions(req.secure));
   const proj = getProjectById(id)!;
   res.json({ project: wireProject(proj, "owner"), ownerKey, shareToken });
 });
@@ -41,7 +38,7 @@ projectsRouter.get("/", (req, res) => {
 });
 
 projectsRouter.get("/:id", authProject, requireAuth, (req, res) => {
-  res.json({ project: wireProject(req.auth!.project, req.auth!.role), role: req.auth!.role });
+  res.json({ project: wireProject(req.auth!.project, req.auth!.role), role: req.auth!.role, actorId: req.auth!.actorId });
 });
 
 projectsRouter.patch("/:id", authProject, requireAuth, requireOwner, (req, res) => {
@@ -66,7 +63,12 @@ projectsRouter.patch("/:id", authProject, requireAuth, requireOwner, (req, res) 
 });
 
 projectsRouter.delete("/:id", authProject, requireAuth, requireOwner, (req, res) => {
-  db.prepare("DELETE FROM projects WHERE id = ?").run(req.auth!.project.id);
+  transaction(() => {
+    const clips = db.prepare("SELECT * FROM clips WHERE project_id = ?").all(req.auth!.project.id) as ClipRow[];
+    queueRemoval(clips.flatMap(clipFiles));
+    db.prepare("DELETE FROM projects WHERE id = ?").run(req.auth!.project.id);
+  });
+  flushRemovals();
   res.json({ ok: true });
 });
 
@@ -82,10 +84,7 @@ projectsRouter.post("/:id/claim", (req, res) => {
     res.status(403).json({ error: "Bad token" });
     return;
   }
-  res.cookie(`share_${proj.id}`, proj.share_token, {
-    httpOnly: false,
-    sameSite: "lax",
-    maxAge: 1000 * 60 * 60 * 24 * 365,
-  });
+  res.cookie(`share_${proj.id}`, proj.share_token, cookieOptions(req.secure));
+  establishGuest(req, res);
   res.json({ ok: true });
 });

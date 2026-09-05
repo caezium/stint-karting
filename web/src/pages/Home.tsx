@@ -119,7 +119,6 @@ function CreateProjectCard({ onCreate }: { onCreate: (id: string) => void }) {
     setBusy(true); setErr(null);
     try {
       const r = await api.createProject({ name: name.trim(), description: null });
-      try { localStorage.setItem(`owner:${r.project.id}`, r.ownerKey); } catch { /* noop */ }
       onCreate(r.project.id);
     } catch (e) {
       setErr((e as Error).message);

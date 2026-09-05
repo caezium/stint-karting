@@ -1,6 +1,7 @@
+import { allowedOrigin } from "./http.js";
 import type { Server as HttpServer, IncomingMessage } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
-import { getProjectById } from "./auth.js";
+import { authenticate, getProjectById } from "./auth.js";
 import { cleanText } from "./text.js";
 
 type Client = {
@@ -9,6 +10,7 @@ type Client = {
   role: "owner" | "guest";
   name: string;
   id: string;
+  alive: boolean;
 };
 
 const clients = new Map<string, Set<Client>>(); // projectId -> clients
@@ -50,8 +52,6 @@ function parseUrl(reqUrl: string | undefined) {
     return {
       projectId: m[1]!,
       name: u.searchParams.get("name") ?? "guest",
-      token: u.searchParams.get("t") ?? undefined,
-      ownerKey: u.searchParams.get("ownerKey") ?? undefined,
     };
   } catch {
     return null;
@@ -73,13 +73,18 @@ export function attachWsServer(server: HttpServer) {
       socket.destroy();
       return;
     }
-    let role: "owner" | "guest" | null = null;
-    if (parsed.ownerKey && parsed.ownerKey === proj.owner_key) role = "owner";
-    else if (parsed.token && parsed.token === proj.share_token) role = "guest";
-    if (!role) {
-      socket.destroy();
-      return;
+    if (!allowedOrigin(req)) { socket.destroy(); return; }
+    // cookie-parser exposes its decoder through a normal HTTP middleware. Decode
+    // the small Cookie header here, then share the actual authorization function.
+    const cookies: Record<string, string> = {};
+    for (const pair of (req.headers.cookie ?? "").split(";")) {
+      const index = pair.indexOf("=");
+      if (index < 0) continue;
+      try { cookies[pair.slice(0, index).trim()] = decodeURIComponent(pair.slice(index + 1).trim()); } catch { /* malformed cookie */ }
     }
+    const auth = authenticate(proj, cookies);
+    if (!auth) { socket.destroy(); return; }
+    const role = auth.role;
     wss.handleUpgrade(req, socket, head, (ws) => {
       const client: Client = {
         ws,
@@ -87,6 +92,7 @@ export function attachWsServer(server: HttpServer) {
         role,
         name: cleanText(parsed.name, "guest", 60),
         id: `c${++_id}`,
+        alive: true,
       };
       let set = clients.get(proj.id);
       if (!set) {
@@ -94,6 +100,7 @@ export function attachWsServer(server: HttpServer) {
         clients.set(proj.id, set);
       }
       set.add(client);
+      ws.on("pong", () => { client.alive = true; });
       sendPresence(proj.id);
       ws.on("close", () => {
         set!.delete(client);
@@ -112,6 +119,8 @@ export function attachWsServer(server: HttpServer) {
   const heartbeat = setInterval(() => {
     for (const set of clients.values()) {
       for (const c of set) {
+        if (!c.alive) { c.ws.terminate(); continue; }
+        c.alive = false;
         if (c.ws.readyState === WebSocket.OPEN) {
           try {
             c.ws.ping();

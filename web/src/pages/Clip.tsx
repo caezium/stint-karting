@@ -28,6 +28,7 @@ export function ClipPage() {
   const [presence, setPresence] = useState<PresenceUser[]>([]);
   const [needsGuestName, setNeedsGuestName] = useState(false);
   const [myName, setMyName] = useState("");
+  const [actorId, setActorId] = useState("");
   const [currentTime, setCurrentTime] = useState(0);
   const [videoDuration, setVideoDuration] = useState(0);
   const [composerOpen, setComposerOpen] = useState(false);
@@ -56,13 +57,14 @@ export function ClipPage() {
     let cancel = false;
     (async () => {
       try {
-        const clipRes = await api.getClip(id);
+        const clipRes = await api.getClip(id, tokenFromQuery);
         if (cancel) return;
         setClip(clipRes.clip);
         const projRes = await api.getProject(clipRes.clip.projectId);
         if (cancel) return;
         setProject(projRes.project);
         setRole(projRes.role);
+        setActorId(projRes.actorId);
         if (projRes.role === "owner") setMyName("Owner");
         else {
           const stored = localStorage.getItem(`guestName:${projRes.project.id}`);
@@ -87,13 +89,10 @@ export function ClipPage() {
 
   useEffect(() => {
     if (!project || !role) return;
-    const ownerKey = role === "owner" ? localStorage.getItem(`owner:${project.id}`) : null;
     return connectWs(
       project.id,
       {
         name: myName || (role === "owner" ? "Owner" : "Guest"),
-        ownerKey,
-        shareToken: role === "guest" ? project.shareToken : null,
       },
       {
         onEvent: (e) => {
@@ -258,40 +257,27 @@ export function ClipPage() {
   };
 
   const postComment = async (body: string, t: number | null, parentCommentId: string | null = null) => {
-    await api.createComment(id, { t, body, authorName: myName, parentCommentId });
+    const r = await api.createComment(id, { t, body, authorName: myName, parentCommentId });
+    setComments((rows) => [...rows.filter((c) => c.id !== r.comment.id), r.comment]);
   };
   const postVoiceComment = async (
     body: string,
     t: number | null,
     voice: { blob: Blob; mime: string; durationMs: number; peaks: number[]; transcript?: string },
   ) => {
-    // 1. Create the comment with hasAudio:true so the server holds the broadcast
-    //    until the audio lands. 2. Upload the audio (+ transcript). The server
-    //    emits comment.created after the upload completes.
-    const r = await api.createComment(id, {
-      t,
-      body,
-      authorName: myName,
-      parentCommentId: null,
-      hasAudio: true,
-    });
-    await api.uploadCommentAudio(
-      id,
-      r.comment.id,
-      voice.blob,
-      voice.durationMs / 1000,
-      voice.peaks,
-      voice.transcript,
-    );
+    const r = await api.createVoiceComment(id, { t, body, authorName: myName }, voice.blob, voice.durationMs / 1000, voice.peaks, voice.transcript);
+    setComments((rows) => [...rows.filter((c) => c.id !== r.comment.id), r.comment]);
   };
   const updateComment = async (
     commentId: string,
     patch: { body?: string; resolved?: boolean; statusTag?: "done" | "important" | null },
   ) => {
-    await api.updateComment(id, commentId, patch);
+    const r = await api.updateComment(id, commentId, patch);
+    setComments((rows) => rows.map((c) => c.id === r.comment.id ? r.comment : c));
   };
   const deleteComment = async (commentId: string) => {
-    await api.deleteComment(id, commentId);
+    const r = await api.deleteComment(id, commentId);
+    setComments((rows) => rows.filter((c) => !r.deletedIds.includes(c.id)));
   };
 
   if (error && !clip) {
@@ -414,7 +400,7 @@ export function ClipPage() {
               <>
                 <CommentList
                   comments={comments}
-                  myName={myName}
+                  canEdit={(c) => role === "owner" || c.authorId === actorId}
                   currentTime={currentTime}
                   filter={filter}
                   onSeek={onSeek}

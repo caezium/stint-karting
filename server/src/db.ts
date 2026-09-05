@@ -102,6 +102,7 @@ function tryAddColumn(table: string, def: string) {
     db.exec(`ALTER TABLE ${table} ADD COLUMN ${def}`);
   }
 }
+tryAddColumn("comments", "author_id TEXT");
 tryAddColumn("comments", "audio_filename TEXT");
 tryAddColumn("comments", "audio_mime TEXT");
 tryAddColumn("comments", "audio_size INTEGER");
@@ -112,6 +113,11 @@ tryAddColumn("comments", "status_tag TEXT");
 db.exec("CREATE INDEX IF NOT EXISTS idx_comments_status ON comments(clip_id, status_tag)");
 
 // Telemetry overlay columns on existing `clips` rows
+tryAddColumn("clips", "data_source_filename TEXT");
+tryAddColumn("clips", "video_width INTEGER");
+tryAddColumn("clips", "video_height INTEGER");
+tryAddColumn("clips", "video_fps_num INTEGER");
+tryAddColumn("clips", "video_fps_den INTEGER");
 tryAddColumn("clips", "data_filename TEXT");
 tryAddColumn("clips", "data_mime TEXT");
 tryAddColumn("clips", "data_size INTEGER");
@@ -135,6 +141,11 @@ export type ClipRow = {
   project_id: string;
   name: string;
   video_filename: string | null;
+  video_width: number | null;
+  video_height: number | null;
+  video_fps_num: number | null;
+  video_fps_den: number | null;
+  data_source_filename: string | null;
   video_mime: string | null;
   video_size: number | null;
   video_duration_seconds: number | null;
@@ -177,6 +188,7 @@ export type CommentRow = {
   parent_comment_id: string | null;
   t_seconds: number | null;
   author_name: string;
+  author_id: string | null;
   author_role: string;
   body: string;
   drawing_json: string | null;
@@ -204,3 +216,5 @@ export function transaction<T>(operation: () => T): T {
     throw error;
   }
 }
+
+db.exec(`CREATE TABLE IF NOT EXISTS file_gc (kind TEXT NOT NULL, filename TEXT NOT NULL, PRIMARY KEY (kind, filename))`);

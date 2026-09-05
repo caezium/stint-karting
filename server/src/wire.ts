@@ -127,6 +127,7 @@ export function wireComment(c: CommentRow) {
     parentCommentId: c.parent_comment_id,
     t: c.t_seconds,
     authorName: c.author_name,
+    authorId: c.author_id,
     authorRole: c.author_role as Role,
     body: c.body,
     drawing: c.drawing_json ? JSON.parse(c.drawing_json) : null,

@@ -82,6 +82,7 @@ export type Comment = {
   parentCommentId: string | null;
   t: number | null;
   authorName: string;
+  authorId: string | null;
   authorRole: Role;
   body: string;
   drawing: DrawingData | null;

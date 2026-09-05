@@ -10,7 +10,7 @@ with share links, comments, voice notes, laps, chapters and editing exports.
 ## Work units
 
 - [x] Safe application startup, explicit data location, migrations and test harness.
-- [ ] Transactional file ownership, validated uploads, cleanup and media streaming.
+- [x] Transactional file ownership, validated uploads, cleanup and media streaming.
 - [ ] Guest identity, consistent HTTP/WebSocket authentication and resilient UI updates.
 - [ ] One telemetry parser and one lap-boundary model, shared contracts and chart calculations.
 - [ ] Recording/player/map lifetimes and complete error feedback.
@@ -25,3 +25,13 @@ Unit 1: Express 5 / current upload and build dependencies, local-only default bi
 explicit STINT_DATA_DIR, non-destructive clean, structured errors, strict route IDs,
 and migrations that only ignore already-present columns. Typecheck, production
 build and the isolated HTTP startup/origin regression passed.
+
+Unit 2: Uploads use unique staged files and a SQLite commit before old-file
+cleanup; rejected replacements retain the prior attachment. Deletion records a
+durable cleanup queue for complete clip/project/comment trees. Media range
+handling is shared. Guest identity is a hashed random cookie secret, HTTP and
+WebSockets share cookie authentication, and voice comments are created in one
+multipart request. HTTP mutation results update comment state immediately.
+Typecheck/build pass; integration probes cover atomic replacement, two guests
+with identical names, denied audio overwrite, voice rollback, cookie-authenticated
+WebSockets, range requests, invalid input and complete media cleanup.

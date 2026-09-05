@@ -13,6 +13,8 @@ import { lapsRouter } from "./routes/laps.js";
 import { attachWsServer } from "./ws.js";
 import { browserBoundary, handleError } from "./http.js";
 import { db } from "./db.js";
+import { flushRemovals } from "./files.js";
+flushRemovals();
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 4040);

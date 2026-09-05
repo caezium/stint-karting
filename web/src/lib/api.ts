@@ -32,7 +32,7 @@ export const api = {
       body: JSON.stringify(body),
     }),
   getProject: (id: string, token?: string | null) =>
-    req<{ project: Project; role: Role }>(
+    req<{ project: Project; role: Role; actorId: string }>(
       `/api/projects/${id}${token ? `?t=${encodeURIComponent(token)}` : ""}`,
     ),
   updateProject: (id: string, patch: Partial<Project>) =>
@@ -59,7 +59,7 @@ export const api = {
       headers: jsonHeaders,
       body: JSON.stringify(body),
     }),
-  getClip: (id: string) => req<{ clip: Clip }>(`/api/clips/${id}`),
+  getClip: (id: string, token?: string | null) => req<{ clip: Clip }>(`/api/clips/${id}${token ? `?t=${encodeURIComponent(token)}` : ""}`),
   updateClip: (id: string, patch: { name?: string; workflowStatus?: WorkflowStatus; sortOrder?: number }) =>
     req<{ clip: Clip }>(`/api/clips/${id}`, {
       method: "PATCH",
@@ -139,7 +139,6 @@ export const api = {
       authorName?: string;
       parentCommentId?: string | null;
       drawing?: unknown;
-      hasAudio?: boolean;
     },
   ) =>
     req<{ comment: Comment }>(`/api/clips/${clipId}/comments`, {
@@ -164,12 +163,12 @@ export const api = {
       body: JSON.stringify(patch),
     }),
   deleteComment: (clipId: string, commentId: string) =>
-    req<{ ok: true }>(`/api/clips/${clipId}/comments/${commentId}`, { method: "DELETE" }),
+    req<{ ok: true; deletedIds: string[] }>(`/api/clips/${clipId}/comments/${commentId}`, { method: "DELETE" }),
 
-  /** Attach an audio recording to a freshly-created comment. */
-  uploadCommentAudio: async (
+  /** Create the comment and recording in a single request. */
+  createVoiceComment: async (
     clipId: string,
-    commentId: string,
+    comment: { t: number | null; body: string; authorName: string },
     blob: Blob,
     durationSeconds: number,
     peaks: number[],
@@ -185,11 +184,12 @@ export const api = {
           : blob.type.includes("wav")
             ? "wav"
             : "webm";
+    fd.append("comment", JSON.stringify(comment));
     fd.append("audio", blob, `voice.${ext}`);
     fd.append("durationSeconds", String(durationSeconds));
     fd.append("peaks", JSON.stringify(peaks));
     if (transcript) fd.append("transcript", transcript);
-    return req<{ comment: Comment }>(`/api/clips/${clipId}/comments/${commentId}/audio`, {
+    return req<{ comment: Comment }>(`/api/clips/${clipId}/comments`, {
       method: "POST",
       body: fd,
     });

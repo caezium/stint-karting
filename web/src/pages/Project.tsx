@@ -63,13 +63,10 @@ export function ProjectPage() {
 
   useEffect(() => {
     if (!project || !role) return;
-    const ownerKey = role === "owner" ? localStorage.getItem(`owner:${id}`) : null;
     return connectWs(
       id,
       {
         name: myName || (role === "owner" ? "Owner" : "Guest"),
-        ownerKey,
-        shareToken: role === "guest" ? tokenFromUrl : null,
       },
       {
         onEvent: (e) => {

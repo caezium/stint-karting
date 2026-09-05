@@ -20,19 +20,19 @@ export type WsHandlers = {
 
 export function connectWs(
   projectId: string,
-  opts: { name: string; ownerKey?: string | null; shareToken?: string | null },
+  opts: { name: string },
   handlers: WsHandlers,
 ): () => void {
   let ws: WebSocket | null = null;
   let closed = false;
   let backoff = 500;
+  let reconnect: ReturnType<typeof setTimeout> | undefined;
 
   const open = () => {
+    if (closed) return;
     const proto = location.protocol === "https:" ? "wss" : "ws";
     const params = new URLSearchParams();
     params.set("name", opts.name);
-    if (opts.ownerKey) params.set("ownerKey", opts.ownerKey);
-    if (opts.shareToken) params.set("t", opts.shareToken);
     const url = `${proto}://${location.host}/ws/projects/${projectId}?${params.toString()}`;
     ws = new WebSocket(url);
     ws.onopen = () => {
@@ -52,7 +52,7 @@ export function connectWs(
       if (!closed) {
         const wait = Math.min(backoff, 5000);
         backoff = Math.min(backoff * 2, 5000);
-        setTimeout(open, wait);
+        reconnect = setTimeout(open, wait);
       }
     };
     ws.onerror = () => {
@@ -67,6 +67,7 @@ export function connectWs(
   open();
   return () => {
     closed = true;
+    clearTimeout(reconnect);
     try {
       ws?.close();
     } catch {

@@ -83,7 +83,7 @@ export function FeedbackFilter({
 
 export function CommentList({
   comments,
-  myName,
+  canEdit,
   currentTime,
   filter,
   onSeek,
@@ -92,7 +92,7 @@ export function CommentList({
   onDelete,
 }: {
   comments: Comment[];
-  myName: string;
+  canEdit: (comment: Comment) => boolean;
   currentTime: number;
   filter: Filter;
   onSeek: (t: number) => void;
@@ -158,7 +158,7 @@ export function CommentList({
               comment={c}
               replies={repliesByParent.get(c.id) ?? []}
               active={c.id === activeId}
-              myName={myName}
+              canEdit={canEdit}
               onSeek={onSeek}
               onReply={(body) => onReply(c.id, body)}
               onUpdate={onUpdate}
@@ -213,7 +213,7 @@ function CommentThread({
   comment,
   replies,
   active,
-  myName,
+  canEdit,
   onSeek,
   onReply,
   onUpdate,
@@ -222,7 +222,7 @@ function CommentThread({
   comment: Comment;
   replies: Comment[];
   active: boolean;
-  myName: string;
+  canEdit: (comment: Comment) => boolean;
   onSeek: (t: number) => void;
   onReply: (body: string) => Promise<void>;
   onUpdate: (id: string, patch: CommentPatch) => Promise<void>;
@@ -249,7 +249,7 @@ function CommentThread({
       <CommentRow
         comment={comment}
         active={active}
-        myName={myName}
+        canEdit={canEdit}
         onSeek={onSeek}
         onUpdate={onUpdate}
         onDelete={onDelete}
@@ -263,7 +263,7 @@ function CommentThread({
               comment={r}
               isReply
               active={false}
-              myName={myName}
+              canEdit={canEdit}
               onSeek={onSeek}
               onUpdate={onUpdate}
               onDelete={onDelete}
@@ -309,7 +309,7 @@ function CommentRow({
   comment,
   isReply = false,
   active,
-  myName,
+  canEdit,
   onSeek,
   onUpdate,
   onDelete,
@@ -317,12 +317,12 @@ function CommentRow({
   comment: Comment;
   isReply?: boolean;
   active: boolean;
-  myName: string;
+  canEdit: (comment: Comment) => boolean;
   onSeek: (t: number) => void;
   onUpdate: (id: string, patch: CommentPatch) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
 }) {
-  const isMine = comment.authorName === myName;
+  const isMine = canEdit(comment);
 
   const cycleStatus = () => {
     const order: Array<"done" | "important" | null> = [null, "important", "done"];
