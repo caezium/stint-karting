@@ -21,6 +21,8 @@ export type WsBroadcast =
   | { type: "comment.updated"; comment: unknown }
   | { type: "comment.deleted"; id: string; clipId: string }
   | { type: "project.updated"; project: unknown }
+  | { type: "laps.changed"; clipId: string; laps: unknown[] }
+  | { type: "chapters.changed"; clipId: string; chapters: unknown[] }
   | { type: "presence"; users: { id: string; name: string; role: string }[] };
 
 export function broadcast(projectId: string, payload: WsBroadcast) {

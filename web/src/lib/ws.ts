@@ -1,4 +1,4 @@
-import type { Comment, Clip, PresenceUser } from "./types";
+import type { Comment, Clip, PresenceUser, Lap, Chapter } from "./types";
 
 type Event =
   | { type: "clip.created"; clip: Clip }
@@ -8,6 +8,8 @@ type Event =
   | { type: "comment.updated"; comment: Comment }
   | { type: "comment.deleted"; id: string; clipId: string }
   | { type: "project.updated"; project: Record<string, unknown> }
+  | { type: "laps.changed"; clipId: string; laps: Lap[] }
+  | { type: "chapters.changed"; clipId: string; chapters: Chapter[] }
   | { type: "presence"; users: PresenceUser[] };
 
 export type WsHandlers = {

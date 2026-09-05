@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../lib/api";
-import type { Clip, Project, Role, Comment, PresenceUser } from "../lib/types";
+import type { Clip, Project, Role, Comment, PresenceUser, Lap, Chapter } from "../lib/types";
 import { Player, type PlayerHandle } from "../components/Player";
 import { CommentList, FeedbackFilter, type Filter } from "../components/CommentList";
 import { CommentComposer } from "../components/Composer";
@@ -10,6 +10,11 @@ import { ShareMenu } from "../components/ShareMenu";
 import { PresenceBar } from "../components/PresenceBar";
 import { Breadcrumb } from "../components/Shell";
 import { DataPanel } from "../components/DataPanel";
+import { LapsPanel } from "../components/LapsPanel";
+import { TrackMap } from "../components/TrackMap";
+import { SideRail, type RailTab } from "../components/SideRail";
+import { toVideoLaps, prevLapStart, nextLapStart } from "../lib/laps";
+import { useTelemetry } from "../lib/useTelemetry";
 import { connectWs } from "../lib/ws";
 
 export function ClipPage() {
@@ -30,9 +35,22 @@ export function ClipPage() {
   const [showExport, setShowExport] = useState(false);
   const [filter, setFilter] = useState<Filter>("all");
   const [error, setError] = useState<string | null>(null);
+  const [laps, setLaps] = useState<Lap[]>([]);
+  const [chapters, setChapters] = useState<Chapter[]>([]);
+  const [tab, setTab] = useState<RailTab>("notes");
+  const [referenceLapId, setReferenceLapId] = useState<string | null>(null);
 
   const playerRef = useRef<PlayerHandle>(null);
   const tokenFromQuery = new URLSearchParams(location.search).get("t");
+
+  // One telemetry parse, shared by the data panel and the track map.
+  const { parsed, loading: telemetryLoading } = useTelemetry(clip);
+
+  // Laps arrive in data time; everything downstream wants video time.
+  const videoLaps = useMemo(
+    () => toVideoLaps(laps, clip?.data?.syncOffsetSeconds ?? 0),
+    [laps, clip?.data?.syncOffsetSeconds],
+  );
 
   useEffect(() => {
     let cancel = false;
@@ -51,8 +69,15 @@ export function ClipPage() {
           if (stored) setMyName(stored);
           else setNeedsGuestName(true);
         }
-        const c = await api.listComments(id);
-        if (!cancel) setComments(c.comments);
+        const [c, l, ch] = await Promise.all([
+          api.listComments(id),
+          api.listLaps(id),
+          api.listChapters(id),
+        ]);
+        if (cancel) return;
+        setComments(c.comments);
+        setLaps(l.laps);
+        setChapters(ch.chapters);
       } catch (e) {
         setError((e as Error).message);
       }
@@ -80,6 +105,10 @@ export function ClipPage() {
             setComments((arr) => arr.filter((x) => x.id !== e.id));
           } else if (e.type === "clip.updated" && e.clip.id === id) {
             setClip(e.clip);
+          } else if (e.type === "laps.changed" && e.clipId === id) {
+            setLaps(e.laps);
+          } else if (e.type === "chapters.changed" && e.clipId === id) {
+            setChapters(e.chapters);
           } else if (e.type === "clip.deleted" && e.id === id) {
             nav(`/p/${project.id}`);
           } else if (e.type === "presence") {
@@ -103,6 +132,78 @@ export function ClipPage() {
     } catch { /* noop */ }
   }, [clip?.id, project?.id]);
 
+  // --- Laps + chapters -----------------------------------------------------
+
+  const markLap = useCallback(async () => {
+    try {
+      const r = await api.markLap(id, currentTime);
+      setLaps(r.laps);
+      setTab("laps");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [id, currentTime]);
+
+  const detectLaps = useCallback(async () => {
+    try {
+      const r = await api.detectLaps(id);
+      setLaps(r.laps);
+      setTab("laps");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [id]);
+
+  const deleteLap = useCallback(async (lapId: string) => {
+    try {
+      const r = await api.deleteLap(id, lapId);
+      setLaps(r.laps);
+      setReferenceLapId((cur) => (cur === lapId ? null : cur));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [id]);
+
+  const clearLaps = useCallback(async () => {
+    if (!confirm("Delete every lap on this clip?")) return;
+    try {
+      const r = await api.clearLaps(id);
+      setLaps(r.laps);
+      setReferenceLapId(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [id]);
+
+  const addChapter = useCallback(async () => {
+    const title = prompt("Chapter name");
+    if (!title) return;
+    // Default to a 30s block from here, clamped to the video, then let the user
+    // drag the edges later. A sensible default beats a two-field dialog.
+    const start = currentTime;
+    const end = Math.min(videoDuration || start + 30, start + 30);
+    if (end <= start) {
+      setError("Not enough video left for a chapter here.");
+      return;
+    }
+    try {
+      const r = await api.createChapter(id, { title, startT: start, endT: end });
+      setChapters(r.chapters);
+      setTab("laps");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [id, currentTime, videoDuration]);
+
+  const deleteChapter = useCallback(async (chapterId: string) => {
+    try {
+      const r = await api.deleteChapter(id, chapterId);
+      setChapters(r.chapters);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [id]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
@@ -119,10 +220,35 @@ export function ClipPage() {
         setComposerT(currentTime);
         setComposerOpen(true);
       }
+      // L marks a lap here — the Ctrl+L of LapInsight, minus the modifier since
+      // the browser owns Ctrl+L (the address bar).
+      else if ((e.key === "l" || e.key === "L") && !e.metaKey && !e.ctrlKey) {
+        if (role !== "owner") return;
+        e.preventDefault();
+        void markLap();
+      }
+      // [ and ] step lap to lap.
+      else if (e.key === "[") {
+        e.preventDefault();
+        const target = prevLapStart(videoLaps, currentTime);
+        if (target !== null) playerRef.current?.seek(target);
+      } else if (e.key === "]") {
+        e.preventDefault();
+        const target = nextLapStart(videoLaps, currentTime);
+        if (target !== null) playerRef.current?.seek(target);
+      }
+      // , and . step a frame, matching every NLE.
+      else if (e.key === ",") {
+        e.preventDefault();
+        playerRef.current?.seek(Math.max(0, currentTime - 1 / 30));
+      } else if (e.key === ".") {
+        e.preventDefault();
+        playerRef.current?.seek(currentTime + 1 / 30);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [composerOpen, currentTime]);
+  }, [composerOpen, currentTime, role, markLap, videoLaps]);
 
   const onGuestName = (name: string) => {
     if (!project) return;
@@ -207,7 +333,9 @@ export function ClipPage() {
         />
         <div className="flex items-center gap-3">
           <PresenceBar users={presence} />
-          <FeedbackFilter comments={comments} filter={filter} onChange={setFilter} />
+          {tab === "notes" && (
+            <FeedbackFilter comments={comments} filter={filter} onChange={setFilter} />
+          )}
           {role === "owner" ? (
             <ShareMenu
               shareUrl={shareUrl}
@@ -232,7 +360,7 @@ export function ClipPage() {
         </div>
       </header>
 
-      {/* Main: player + data on left, feedback panel on right */}
+      {/* Main: player + data on left, rail-driven panel on right */}
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-[1fr_432px] min-h-0 px-3 pb-3 pt-1 gap-3">
         {/* Left column: stacked player (rounded) + data panel beneath */}
         <div className="flex flex-col min-h-0 min-w-0 gap-2">
@@ -241,6 +369,8 @@ export function ClipPage() {
             ref={playerRef}
             src={videoUrl}
             comments={comments}
+            laps={videoLaps}
+            chapters={chapters}
             onTimeUpdate={setCurrentTime}
             onLoadedMetadata={setVideoDuration}
             onError={(m) => setError(m)}
@@ -254,45 +384,90 @@ export function ClipPage() {
         <div className="rounded-xl overflow-hidden border border-border bg-background shrink-0 max-h-[55%] overflow-y-auto">
           <DataPanel
             clip={clip}
+            parsed={parsed}
+            loading={telemetryLoading}
             currentTime={currentTime}
             duration={videoDuration}
             isOwner={role === "owner"}
             comments={comments}
+            laps={videoLaps}
+            referenceLapId={referenceLapId}
             onSeek={onSeek}
             onClipUpdated={setClip}
           />
         </div>
         </div>
 
-        {/* Feedback panel — flask's floating frosted card */}
-        <aside className="flex flex-col min-h-0 anim-entrance-right">
+        {/* Right: the vertical tab spine plus whichever panel it selects.
+          * LapInsight's LAPS / LAYOUTS / NOTES rail, in flask's frosted card. */}
+        <aside className="flex min-h-0 gap-1.5 anim-entrance-right">
+          <SideRail
+            active={tab}
+            onChange={setTab}
+            counts={{
+              laps: videoLaps.length,
+              notes: comments.filter((c) => !c.parentCommentId && !c.resolved).length,
+            }}
+          />
           <div className="glass-panel flex flex-col min-h-0 flex-1 overflow-hidden">
-            <CommentList
-              comments={comments}
-              myName={myName}
-              currentTime={currentTime}
-              filter={filter}
-              onSeek={onSeek}
-              onReply={(parentId, body) => postComment(body, null, parentId)}
-              onUpdate={updateComment}
-              onDelete={deleteComment}
-            />
-            {/* Composer footer — flask's record-first prompt */}
-            <div className="shrink-0 p-3 pt-2.5 border-t border-foreground/8">
-              <CommentComposer
-                t={composerOpen && composerT !== null ? composerT : currentTime}
-                myName={myName}
-                alwaysOn
-                onSubmit={async (body, atT) => {
-                  await postComment(body, atT);
-                  setComposerOpen(false);
-                }}
-                onVoiceSubmit={async (body, atT, voice) => {
-                  await postVoiceComment(body, atT, voice);
-                  setComposerOpen(false);
-                }}
+            {tab === "notes" && (
+              <>
+                <CommentList
+                  comments={comments}
+                  myName={myName}
+                  currentTime={currentTime}
+                  filter={filter}
+                  onSeek={onSeek}
+                  onReply={(parentId, body) => postComment(body, null, parentId)}
+                  onUpdate={updateComment}
+                  onDelete={deleteComment}
+                />
+                {/* Composer footer — flask's record-first prompt */}
+                <div className="shrink-0 p-3 pt-2.5 border-t border-foreground/8">
+                  <CommentComposer
+                    t={composerOpen && composerT !== null ? composerT : currentTime}
+                    myName={myName}
+                    alwaysOn
+                    onSubmit={async (body, atT) => {
+                      await postComment(body, atT);
+                      setComposerOpen(false);
+                    }}
+                    onVoiceSubmit={async (body, atT, voice) => {
+                      await postVoiceComment(body, atT, voice);
+                      setComposerOpen(false);
+                    }}
+                  />
+                </div>
+              </>
+            )}
+            {tab === "laps" && (
+              <LapsPanel
+                laps={videoLaps}
+                chapters={chapters}
+                currentTime={currentTime}
+                isOwner={role === "owner"}
+                referenceLapId={referenceLapId}
+                hasTelemetry={Boolean(clip.data)}
+                onSeek={onSeek}
+                onSetReference={setReferenceLapId}
+                onMarkLap={markLap}
+                onDeleteLap={deleteLap}
+                onDetectLaps={detectLaps}
+                onClearLaps={clearLaps}
+                onAddChapter={addChapter}
+                onDeleteChapter={deleteChapter}
               />
-            </div>
+            )}
+            {tab === "map" && (
+              <TrackMap
+                parsed={parsed}
+                offset={clip.data?.syncOffsetSeconds ?? 0}
+                currentTime={currentTime}
+                laps={videoLaps}
+                isolateLapId={referenceLapId}
+                onSeek={onSeek}
+              />
+            )}
           </div>
         </aside>
       </div>

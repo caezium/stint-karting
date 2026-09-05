@@ -1,8 +1,81 @@
 import { Router } from "express";
-import { db, type CommentRow } from "../db.js";
+import { db, type CommentRow, type LapRow, type ChapterRow, type ClipRow } from "../db.js";
 import { authClip, requireAuth } from "../auth.js";
+import { wireLaps } from "../wire.js";
 
 export const exportsRouter = Router();
+
+/** Lap time as racers read it: 0:50.517. Incomplete laps get no time. */
+function fmtLap(s: number | null): string {
+  if (s === null || !Number.isFinite(s) || s < 0) return "--";
+  const m = Math.floor(s / 60);
+  return `${m}:${(s - m * 60).toFixed(3).padStart(6, "0")}`;
+}
+
+/**
+ * Laps and chapters as extra markers, resolved onto the video timeline.
+ *
+ * Laps live in data time, so they need the clip's sync offset applied before
+ * they mean anything to an NLE. Chapters are already video time.
+ *
+ * A cut of a race weekend wants the lap boundaries as much as the notes — you
+ * scrub to "lap 9" in Resolve, not to "07:11".
+ */
+type Marker = { t: number; name: string; body: string; kind: "Comment" | "Lap" | "Chapter" };
+
+function lapMarkers(clip: ClipRow): Marker[] {
+  const rows = db
+    .prepare("SELECT * FROM laps WHERE clip_id = ? ORDER BY start_t ASC")
+    .all(clip.id) as LapRow[];
+  // Classification (best / out lap / suspicious) comes from the same helper the
+  // API and the UI use, so an exported marker can't call a different lap best.
+  return wireLaps(rows).map((l) => {
+    const tag = l.isOutLap
+      ? " (out lap)"
+      : l.isSuspicious
+        ? " (suspect — beacon fault?)"
+        : l.isBest
+          ? " (best)"
+          : "";
+    return {
+      t: l.startT + clip.data_sync_offset_seconds,
+      name: `Lap ${l.lapNumber}`,
+      body: `${fmtLap(l.lapTime)}${tag}`,
+      kind: "Lap" as const,
+    };
+  });
+}
+
+function chapterMarkers(clip: ClipRow): Marker[] {
+  const rows = db
+    .prepare("SELECT * FROM chapters WHERE clip_id = ? ORDER BY start_t ASC")
+    .all(clip.id) as ChapterRow[];
+  return rows.map((r) => ({
+    t: r.start_t,
+    name: r.title,
+    body: `${fmtTimeShort(r.start_t)} – ${fmtTimeShort(r.end_t)}`,
+    kind: "Chapter" as const,
+  }));
+}
+
+/** True unless the caller asked to leave laps/chapters out. */
+function wantsStructure(q: unknown): boolean {
+  return String(q ?? "") !== "0";
+}
+
+/**
+ * Keep only markers that actually land on the video.
+ *
+ * A sync offset can place early laps before the video started — the logger was
+ * running while the camera wasn't. Clamping those to 00:00 would stack several
+ * markers on frame one and read as if they all happened there, so drop them.
+ */
+function onVideo(markers: Marker[], clip: ClipRow): Marker[] {
+  const dur = clip.video_duration_seconds;
+  return markers.filter(
+    (m) => Number.isFinite(m.t) && m.t >= 0 && (dur === null || dur <= 0 || m.t <= dur),
+  );
+}
 
 function fmtTimecode(s: number, fps = 30): string {
   if (!Number.isFinite(s) || s < 0) return "00:00:00:00";
@@ -45,12 +118,22 @@ exportsRouter.get("/:id/markers.fcpxml", authClip, requireAuth, (req, res) => {
   const fps = 30;
   const totalFrames = Math.max(1, Math.round(duration * fps));
 
-  const markersXml = comments
-    .map((c) => {
-      const start = Math.round((c.t_seconds || 0) * fps);
-      const note = (c.body || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-      const value = `${c.author_name}: ${c.body}`.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-      return `        <marker start="${start}/${fps}s" duration="1/${fps}s" value="${value.slice(0, 200)}" note="${note}"/>`;
+  const markers: Marker[] = comments.map((c) => ({
+    t: c.t_seconds || 0,
+    name: c.author_name,
+    body: c.body,
+    kind: "Comment" as const,
+  }));
+  if (wantsStructure(req.query.structure)) {
+    markers.push(...onVideo([...lapMarkers(clip), ...chapterMarkers(clip)], clip));
+  }
+  markers.sort((a, b) => a.t - b.t);
+
+  const markersXml = markers
+    .map((m) => {
+      const start = Math.max(0, Math.round(m.t * fps));
+      const value = esc(`${m.name}${m.body ? `: ${m.body}` : ""}`).slice(0, 200);
+      return `        <marker start="${start}/${fps}s" duration="1/${fps}s" value="${value}" note="${esc(m.body)}"/>`;
     })
     .join("\n");
 
@@ -89,16 +172,27 @@ exportsRouter.get("/:id/markers.csv", authClip, requireAuth, (req, res) => {
   const clip = req.clip!;
   const includeResolved = req.query.include === "resolved";
   const comments = loadComments(clip.id, includeResolved).filter((c) => c.t_seconds !== null);
+  const markers: Marker[] = comments.map((c) => ({
+    t: c.t_seconds || 0,
+    name: c.author_name,
+    body: c.body,
+    kind: "Comment" as const,
+  }));
+  if (wantsStructure(req.query.structure)) {
+    markers.push(...onVideo([...lapMarkers(clip), ...chapterMarkers(clip)], clip));
+  }
+  markers.sort((a, b) => a.t - b.t);
+
   const lines: string[] = ["Marker Name,Description,In,Out,Duration,Marker Type"];
-  for (const c of comments) {
-    const tc = fmtTimecode(c.t_seconds || 0);
+  for (const m of markers) {
+    const tc = fmtTimecode(Math.max(0, m.t));
     const cells = [
-      `${c.author_name}`,
-      c.body.replace(/\n/g, " "),
+      m.name,
+      m.body.replace(/\n/g, " "),
       tc,
       tc,
       "00:00:00:01",
-      "Comment",
+      m.kind,
     ].map(csvCell);
     lines.push(cells.join(","));
   }
@@ -125,6 +219,33 @@ exportsRouter.get("/:id/comments.txt", authClip, requireAuth, (req, res) => {
     byParent.get(r.parent_comment_id)!.push(r);
   }
   const out: string[] = [`# ${clip.name}`, ""];
+
+  // Lead with the lap table — it's the first thing anyone reading a debrief
+  // wants, and it gives every timestamp below it context.
+  if (wantsStructure(req.query.structure)) {
+    // The lap table lists every lap, including ones that fall outside the video
+    // — a debrief still wants the times. Those get "off-video" instead of a
+    // timestamp that would point at the wrong frame.
+    const laps = lapMarkers(clip);
+    const dur = clip.video_duration_seconds;
+    if (laps.length > 0) {
+      out.push("## Laps", "");
+      for (const l of laps) {
+        const onScreen = l.t >= 0 && (dur === null || dur <= 0 || l.t <= dur);
+        const at = onScreen ? `@${fmtTimeShort(l.t)}` : "off-video";
+        out.push(`  ${l.name.padEnd(8)} ${l.body.padEnd(20)} ${at}`);
+      }
+      out.push("");
+    }
+    const chapters = chapterMarkers(clip);
+    if (chapters.length > 0) {
+      out.push("## Chapters", "");
+      for (const ch of chapters) out.push(`  ${ch.body}  ${ch.name}`);
+      out.push("");
+    }
+    if (laps.length > 0 || chapters.length > 0) out.push("## Notes", "");
+  }
+
   for (const c of top) {
     const ts = c.t_seconds === null ? "    " : fmtTimeShort(c.t_seconds);
     out.push(`[${ts}] ${c.author_name}${c.resolved ? " ✓" : ""}: ${c.body}`);

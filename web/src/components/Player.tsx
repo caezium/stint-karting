@@ -1,6 +1,8 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { fmtTime } from "../lib/format";
-import type { Comment } from "../lib/types";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { fmtTime, fmtLapTime } from "../lib/format";
+import type { Comment, Chapter } from "../lib/types";
+import type { VideoLap } from "../lib/laps";
+import { lapAt, prevLapStart, nextLapStart } from "../lib/laps";
 
 export type PlayerHandle = {
   el: HTMLVideoElement | null;
@@ -12,6 +14,8 @@ export type PlayerHandle = {
 export type PlayerProps = {
   src: string | null;
   comments?: Comment[];
+  laps?: VideoLap[];
+  chapters?: Chapter[];
   onTimeUpdate?: (t: number) => void;
   onLoadedMetadata?: (durationSec: number) => void;
   onPlayStateChange?: (playing: boolean) => void;
@@ -19,14 +23,23 @@ export type PlayerProps = {
   onAddComment?: (atSec: number) => void;
 };
 
+/** Assumed frame rate for single-frame stepping. */
+const FRAME = 1 / 30;
+
 /**
  * Flask-style player: video fills the canvas, controls live in a gradient
  * overlay along the bottom that fades in on hover or while paused. No
  * separate controls row underneath. Scrubber, time, play/pause, rate, and
  * add-comment all live in the overlay.
+ *
+ * Racing additions, borrowed from LapInsight: the current lap and the notes
+ * pinned near the playhead are burned over the top-left of the frame, the
+ * scrubber carries diamond markers (amber = lap, green = note, purple bar =
+ * chapter) instead of plain dots, and lap-to-lap jump buttons sit next to the
+ * skip controls.
  */
 export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
-  { src, comments = [], onTimeUpdate, onLoadedMetadata, onPlayStateChange, onError },
+  { src, comments = [], laps = [], chapters = [], onTimeUpdate, onLoadedMetadata, onPlayStateChange, onError },
   ref,
 ) {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -126,6 +139,45 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
   // Top-level, unresolved, timestamped comments get pins on the scrubber.
   const pins = comments.filter((c) => !c.parentCommentId && c.t !== null && !c.resolved);
 
+  // The lap you're inside right now, for the burned-in overlay.
+  const currentLap = useMemo(() => lapAt(laps, t), [laps, t]);
+
+  /**
+   * Notes to burn over the frame: the ones pinned within the last 4 seconds,
+   * newest last, capped at two lines. LapInsight shows the note text on the
+   * video itself so a coach watching full-screen doesn't have to look away at a
+   * sidebar; same idea here.
+   */
+  const activeNotes = useMemo(() => {
+    const window = 4;
+    return comments
+      .filter(
+        (c) =>
+          !c.parentCommentId &&
+          c.t !== null &&
+          !c.resolved &&
+          c.body.trim().length > 0 &&
+          t >= c.t &&
+          t - c.t < window,
+      )
+      .sort((a, b) => (a.t ?? 0) - (b.t ?? 0))
+      .slice(-2);
+  }, [comments, t]);
+
+  const jumpLap = (dir: -1 | 1) => {
+    const v = videoRef.current;
+    if (!v || laps.length === 0) return;
+    const target = dir === -1 ? prevLapStart(laps, t) : nextLapStart(laps, t);
+    if (target !== null) v.currentTime = Math.max(0, Math.min(d || target, target));
+  };
+
+  const stepFrame = (dir: -1 | 1) => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.pause();
+    v.currentTime = Math.max(0, Math.min(d || v.currentTime, v.currentTime + dir * FRAME));
+  };
+
   const cycleRate = () => {
     const order = [1, 1.5, 2, 0.5];
     const next = order[(order.indexOf(rate) + 1) % order.length]!;
@@ -185,17 +237,39 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
       onMouseLeave={() => setHoveringPlayer(false)}
     >
       {/* Always-visible marker strip — sits at the bottom edge of the player,
-       * shows where comments are pinned even when the gradient overlay is
-       * hidden. Above the gradient layer (z-40) so it's visible at all times,
+       * shows where laps and comments are pinned even when the gradient overlay
+       * is hidden. Above the gradient layer (z-40) so it's visible at all times,
        * but pointer-events:none so it doesn't intercept clicks on the player. */}
-      {src && d > 0 && pins.length > 0 && (
+      {src && d > 0 && (pins.length > 0 || laps.length > 0 || chapters.length > 0) && (
         <div className="pointer-events-none absolute left-0 right-0 bottom-0 z-40 h-1.5">
+          {/* Chapter ranges as translucent bars underneath the ticks */}
+          {chapters.map((ch) => {
+            const a = Math.min(100, Math.max(0, (ch.startT / d) * 100));
+            const b = Math.min(100, Math.max(0, (ch.endT / d) * 100));
+            if (b <= a) return null;
+            return (
+              <span
+                key={ch.id}
+                className="absolute top-0 bottom-0 bg-[#c084fc]/45"
+                style={{ left: `${a}%`, width: `${b - a}%` }}
+              />
+            );
+          })}
+          {laps.map((l) => {
+            const left = Math.min(100, Math.max(0, (l.startT / d) * 100));
+            return (
+              <span
+                key={l.id}
+                className={`absolute top-0 bottom-0 w-[2px] ${l.isBest ? "bg-success" : "bg-warning"}`}
+                style={{ left: `calc(${left}% - 1px)` }}
+              />
+            );
+          })}
           {pins.map((c) => {
             const left = Math.min(100, Math.max(0, ((c.t ?? 0) / d) * 100));
             return (
               <span
                 key={c.id}
-                title={`${fmtTime(c.t)} — ${c.body.slice(0, 80)}`}
                 className="absolute top-0 bottom-0 w-[3px] bg-success rounded-sm shadow-[0_0_0_1px_rgba(0,0,0,0.7)]"
                 style={{ left: `calc(${left}% - 1.5px)` }}
               />
@@ -223,6 +297,36 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
       ) : (
         <div className="absolute inset-0 flex items-center justify-center text-muted-foreground text-sm">
           No video yet
+        </div>
+      )}
+
+      {/* Burned-in overlay, top-left of the frame: which lap you're in and any
+       * note pinned in the last few seconds. Text-shadowed rather than boxed so
+       * it reads over both a bright sky and dark tarmac. */}
+      {src && (currentLap || activeNotes.length > 0) && (
+        <div className="pointer-events-none absolute left-4 top-3 z-20 max-w-[70%] select-none">
+          {currentLap && (
+            <div
+              className="text-[19px] font-mono tabular leading-tight text-white"
+              style={{ textShadow: "0 1px 3px rgba(0,0,0,0.95), 0 0 1px rgba(0,0,0,1)" }}
+            >
+              Lap {currentLap.lapNumber}
+              <span className="mx-2 opacity-45">—</span>
+              <span className={currentLap.isBest ? "text-[#4ade80]" : ""}>
+                {fmtLapTime(currentLap.lapTime)}
+              </span>
+            </div>
+          )}
+          {activeNotes.map((c) => (
+            <div
+              key={c.id}
+              className="text-[15px] leading-snug text-white mt-0.5 anim-fade"
+              style={{ textShadow: "0 1px 3px rgba(0,0,0,0.95), 0 0 1px rgba(0,0,0,1)" }}
+            >
+              <span className="opacity-60">Note: </span>
+              {c.body}
+            </div>
+          ))}
         </div>
       )}
 
@@ -263,10 +367,51 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
                   {fmtTime(hoverPct * d)}
                 </div>
               )}
-              {/* Pins */}
+              {/* Chapter ranges — translucent bars behind the markers */}
+              {chapters.map((ch) => {
+                if (d <= 0) return null;
+                const a = Math.min(100, Math.max(0, (ch.startT / d) * 100));
+                const b = Math.min(100, Math.max(0, (ch.endT / d) * 100));
+                if (b <= a) return null;
+                return (
+                  <button
+                    key={ch.id}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (videoRef.current) videoRef.current.currentTime = ch.startT;
+                    }}
+                    title={`${ch.title} — ${fmtTime(ch.startT)} to ${fmtTime(ch.endT)}`}
+                    className="absolute top-1/2 -translate-y-1/2 h-2.5 rounded-[2px] bg-[#c084fc]/55 hover:bg-[#c084fc]/80 transition-colors"
+                    style={{ left: `${a}%`, width: `${b - a}%` }}
+                  />
+                );
+              })}
+              {/* Lap markers — amber diamonds, green for the best lap */}
+              {laps.map((l) => {
+                if (d <= 0) return null;
+                const left = Math.min(100, Math.max(0, (l.startT / d) * 100));
+                return (
+                  <button
+                    key={l.id}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (videoRef.current) videoRef.current.currentTime = l.startT;
+                    }}
+                    title={`Lap ${l.lapNumber} — ${fmtLapTime(l.lapTime)}`}
+                    className={`absolute top-1/2 w-[7px] h-[7px] rotate-45 hover:scale-[1.6] transition-transform ring-1 ring-black/50 ${
+                      l.isBest ? "bg-success" : "bg-warning"
+                    }`}
+                    style={{ left: `calc(${left}% - 3.5px)`, marginTop: -3.5 }}
+                  />
+                );
+              })}
+              {/* Note pins — green diamonds, matching the marker language */}
               {pins.map((c) => {
                 if (d <= 0) return null;
                 const left = Math.min(100, Math.max(0, ((c.t ?? 0) / d) * 100));
+                const important = c.statusTag === "important";
                 return (
                   <button
                     key={c.id}
@@ -276,8 +421,10 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
                       if (videoRef.current) videoRef.current.currentTime = c.t ?? 0;
                     }}
                     title={`${fmtTime(c.t)} — ${c.body.slice(0, 80)}`}
-                    className="absolute top-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-success hover:scale-150 transition-transform ring-2 ring-black/40"
-                    style={{ left: `calc(${left}% - 4px)` }}
+                    className={`absolute top-1/2 w-2 h-2 rotate-45 hover:scale-[1.6] transition-transform ring-1 ring-black/50 ${
+                      important ? "bg-[#c084fc]" : "bg-success"
+                    }`}
+                    style={{ left: `calc(${left}% - 4px)`, marginTop: -4 }}
                   />
                 );
               })}
@@ -317,6 +464,35 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
                   <text x="8" y="10.6" textAnchor="middle" fontSize="5.5" fill="currentColor" stroke="none" fontFamily="ui-sans-serif, system-ui">5</text>
                 </svg>
               </button>
+              {/* Frame stepping — for pinning a note to the exact apex frame */}
+              <button onClick={() => stepFrame(-1)} className="icon-btn" title="Previous frame (,)" aria-label="Previous frame">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor">
+                  <path d="M10.5 3 5 8l5.5 5z" /><rect x="3.5" y="3" width="1.4" height="10" rx="0.4" />
+                </svg>
+              </button>
+              <button onClick={() => stepFrame(1)} className="icon-btn" title="Next frame (.)" aria-label="Next frame">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor">
+                  <path d="M5.5 3 11 8l-5.5 5z" /><rect x="11.1" y="3" width="1.4" height="10" rx="0.4" />
+                </svg>
+              </button>
+              {/* Lap jump — only earns its space once there are laps */}
+              {laps.length > 0 && (
+                <div className="flex items-center gap-0.5 ml-1 pl-1.5 border-l border-white/15">
+                  <button onClick={() => jumpLap(-1)} className="icon-btn" title="Previous lap ([)" aria-label="Previous lap">
+                    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M9.5 4 5.5 8l4 4" /><path d="M12.5 4 8.5 8l4 4" />
+                    </svg>
+                  </button>
+                  <span className="text-[11px] font-mono tabular text-white/70 px-0.5 select-none min-w-[34px] text-center">
+                    {currentLap ? `L${currentLap.lapNumber}` : "—"}
+                  </span>
+                  <button onClick={() => jumpLap(1)} className="icon-btn" title="Next lap (])" aria-label="Next lap">
+                    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M6.5 4 10.5 8l-4 4" /><path d="M3.5 4 7.5 8l-4 4" />
+                    </svg>
+                  </button>
+                </div>
+              )}
             </div>
             <div className="flex items-center gap-1">
               <button

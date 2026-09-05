@@ -13,6 +13,25 @@ export function fmtClock(s: number | null | undefined): string {
   return `${m}:${sec.toString().padStart(2, "0")}`;
 }
 
+/**
+ * Lap time to millisecond precision: "0:50.517". Racers read lap times to the
+ * thousandth, so this is deliberately more precise than `fmtTime`. An
+ * incomplete lap renders as "--" the way a timing screen shows it.
+ */
+export function fmtLapTime(s: number | null | undefined): string {
+  if (s === null || s === undefined || !Number.isFinite(s) || s < 0) return "--";
+  const m = Math.floor(s / 60);
+  const sec = s - m * 60;
+  return `${m}:${sec.toFixed(3).padStart(6, "0")}`;
+}
+
+/** Signed delta for lap comparison: "+0.42", "-1.08". */
+export function fmtDelta(s: number | null | undefined, digits = 2): string {
+  if (s === null || s === undefined || !Number.isFinite(s)) return "—";
+  const sign = s > 0 ? "+" : s < 0 ? "−" : "";
+  return `${sign}${Math.abs(s).toFixed(digits)}`;
+}
+
 export function fmtBytes(n: number | null | undefined): string {
   if (!n || n <= 0) return "—";
   const units = ["B", "KB", "MB", "GB", "TB"];

@@ -1,4 +1,4 @@
-import type { Project, Clip, Comment, Role, WorkflowStatus } from "./types";
+import type { Project, Clip, Comment, Role, WorkflowStatus, Lap, Chapter } from "./types";
 
 async function req<T>(input: RequestInfo, init?: RequestInit): Promise<T> {
   const r = await fetch(input, { credentials: "include", ...init });
@@ -196,6 +196,48 @@ export const api = {
   },
   commentAudioUrl: (clipId: string, commentId: string) =>
     `/api/clips/${clipId}/comments/${commentId}/audio`,
+
+  // Laps
+  listLaps: (clipId: string) => req<{ laps: Lap[] }>(`/api/clips/${clipId}/laps`),
+  /** Re-derive laps from the attached telemetry's lap counter. */
+  detectLaps: (clipId: string) =>
+    req<{ laps: Lap[]; detected: number }>(`/api/clips/${clipId}/laps/detect`, {
+      method: "POST",
+    }),
+  /** Mark a lap boundary at a video time — closes the lap that was open there. */
+  markLap: (clipId: string, t: number) =>
+    req<{ laps: Lap[] }>(`/api/clips/${clipId}/laps`, {
+      method: "POST",
+      headers: jsonHeaders,
+      body: JSON.stringify({ t }),
+    }),
+  deleteLap: (clipId: string, lapId: string) =>
+    req<{ laps: Lap[] }>(`/api/clips/${clipId}/laps/${lapId}`, { method: "DELETE" }),
+  clearLaps: (clipId: string) =>
+    req<{ laps: Lap[] }>(`/api/clips/${clipId}/laps`, { method: "DELETE" }),
+
+  // Chapters
+  listChapters: (clipId: string) => req<{ chapters: Chapter[] }>(`/api/clips/${clipId}/chapters`),
+  createChapter: (clipId: string, body: { title: string; startT: number; endT: number }) =>
+    req<{ chapters: Chapter[] }>(`/api/clips/${clipId}/chapters`, {
+      method: "POST",
+      headers: jsonHeaders,
+      body: JSON.stringify(body),
+    }),
+  updateChapter: (
+    clipId: string,
+    chapterId: string,
+    patch: { title?: string; startT?: number; endT?: number },
+  ) =>
+    req<{ chapters: Chapter[] }>(`/api/clips/${clipId}/chapters/${chapterId}`, {
+      method: "PATCH",
+      headers: jsonHeaders,
+      body: JSON.stringify(patch),
+    }),
+  deleteChapter: (clipId: string, chapterId: string) =>
+    req<{ chapters: Chapter[] }>(`/api/clips/${clipId}/chapters/${chapterId}`, {
+      method: "DELETE",
+    }),
 
   // Exports
   fcpxmlUrl: (clipId: string, includeResolved = false) =>

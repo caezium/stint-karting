@@ -45,6 +45,37 @@ export type ClipDataSummary = {
   }>;
 };
 
+/**
+ * A lap. `startT` / `endT` are in DATA time — add the clip's
+ * `data.syncOffsetSeconds` to get video time. See lib/laps.ts for the helpers
+ * that do that so no component has to remember the transform.
+ */
+export type Lap = {
+  id: string;
+  clipId: string;
+  lapNumber: number;
+  startT: number;
+  endT: number | null;
+  /** Seconds, or null when the lap never completed (recording stopped mid-lap). */
+  lapTime: number | null;
+  source: "telemetry" | "manual";
+  /** Classification computed server-side across the whole set — see wireLaps. */
+  isOutLap: boolean;
+  isSuspicious: boolean;
+  isBest: boolean;
+  createdAt: string;
+};
+
+/** A named range over VIDEO time. */
+export type Chapter = {
+  id: string;
+  clipId: string;
+  title: string;
+  startT: number;
+  endT: number;
+  createdAt: string;
+};
+
 export type Comment = {
   id: string;
   clipId: string;

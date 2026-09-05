@@ -45,22 +45,59 @@ lsof -ti :4040 | xargs kill -9
 ```
 project
 └── clip (many, ordered)
-    └── comment (many, threaded via parent_comment_id, resolvable)
+    ├── comment (many, threaded via parent_comment_id, resolvable)
+    ├── lap (many, timed — from the logger's lap counter or marked by hand)
+    └── chapter (many, named ranges over the video)
 ```
 
 One share token per project. Anyone with the link sees every clip in the project and can comment with just a name — no account.
 
 Workflow status per clip (`review` → `rework` → `done`) so a project view shows you what's still open.
 
+## Laps
+
+Laps get timed three ways, in order of how little work they cost you:
+
+1. **From the logger.** Uploading a CSV with a lap counter (AIM's `Lap`, RaceBox,
+   anything that's seen a beacon) fills the lap list automatically. Boundaries
+   are the samples where the counter changes.
+2. **By hand.** Press `L` each time you cross the line. That closes the open lap
+   and starts a new one.
+3. **Re-derive.** "From logger" in the Laps panel rebuilds the auto laps, for
+   after a re-sync or a re-upload. Hand-marked laps survive it.
+
+Laps are stored in *data* time, so re-aligning the telemetry slides them with it
+(`video_t = data_t + syncOffset`).
+
+Three kinds of block are excluded from "best lap", because none is a lap measured
+between two line crossings — each stays visible in the list, tagged:
+
+- the first block (`out`) — logging began mid-lap
+- an incomplete final block (`--`) — recording stopped before the line
+- anything more than 15% under your median lap (`?`) — a beacon that
+  double-fires or a counter that skips reports laps you didn't actually drive
+
+Lap-to-lap comparison: click the ✓ on any lap to make it the reference. The
+charts switch to the distance axis, overlay that lap in blue under the current
+one in green, and add a Δt trace showing where the time actually went. The delta
+needs the distance axis to mean anything — against time, elapsed-time-at-time-*t*
+is *t* in both laps, so the delta would be identically zero.
+
+Keys: `L` mark lap · `[` / `]` previous / next lap · `,` / `.` frame step ·
+`N` note · space play/pause.
+
 ## Exports
 
 Per clip, owner-only:
 
-- `/api/clips/:id/markers.fcpxml` — FCPXML with one marker per comment
+- `/api/clips/:id/markers.fcpxml` — FCPXML with one marker per comment, lap and chapter
 - `/api/clips/:id/markers.csv` — Premiere/Resolve marker CSV
-- `/api/clips/:id/comments.txt` — plain text dump
+- `/api/clips/:id/comments.txt` — plain text dump, led by the lap table
 
 Resolved comments excluded by default; add `?include=resolved` to keep them.
+Laps and chapters are included by default; add `?structure=0` to leave them out.
+Laps that a sync offset places outside the video are listed as `off-video` rather
+than stacked onto frame one.
 
 ## Local data
 
@@ -72,14 +109,18 @@ Everything in `server/data/`:
 
 Reset: `npm run clean`.
 
-## Brutalist by design
+## Look
 
-Stint copies lawn's [philosophy](https://github.com/pingdotgg/lawn/blob/main/docs/philosophy.md):
+Dark, in flask.do's flavour — shadcn/ui dark tokens on slate hue 240, EB Garamond
+italic for display type, monospace tabular figures for every time and lap time.
+Tokens live at the top of `web/src/index.css`.
 
-- Cream `#f0f0e8` background, near-black `#1a1a1a` text
-- Forest green `#2d5a2d` accent, soft green `#7cb87c` highlight
-- Font-black headings with tight tracking, monospace for timestamps
-- 2px black borders, generous padding, no rounded corners
-- Inverted dark sections for contrast
+The clip workspace layout follows [LapInsight](https://lapinsight.com)'s: a
+vertical LAPS / MAP / NOTES tab spine down the panel edge, the current lap and
+any live note burned over the top-left of the frame, and diamond markers on the
+scrubber — amber for laps, green for the best lap and for notes, purple bars for
+chapters.
 
-Looks like a poster, not a dashboard.
+(Earlier versions were cream-and-forest-green in lawn's
+[brutalist](https://github.com/pingdotgg/lawn/blob/main/docs/philosophy.md) style;
+the `flask-ui-port` branch replaced that.)

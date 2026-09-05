@@ -10,6 +10,7 @@ import { projectsRouter } from "./routes/projects.js";
 import { clipsRouter, clipMediaRouter } from "./routes/clips.js";
 import { commentsRouter } from "./routes/comments.js";
 import { exportsRouter } from "./routes/exports.js";
+import { lapsRouter } from "./routes/laps.js";
 import { attachWsServer } from "./ws.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -36,6 +37,7 @@ app.use("/api/projects", projectsRouter);
 app.use("/api/projects/:projectId/clips", clipsRouter);
 app.use("/api/clips", clipMediaRouter);
 app.use("/api/clips", commentsRouter); // /:clipId/comments
+app.use("/api/clips", lapsRouter); // /:id/laps, /:id/chapters
 app.use("/api/clips", exportsRouter); // /:id/markers.{fcpxml,csv}, /:id/comments.txt
 
 const webDist = resolve(__dirname, "..", "..", "web", "dist");

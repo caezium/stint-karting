@@ -3,11 +3,12 @@ import multer, { type MulterError } from "multer";
 import { nanoid } from "nanoid";
 import { createReadStream, statSync, existsSync, unlinkSync } from "node:fs";
 import { extname, join, basename } from "node:path";
-import { db, type ClipRow } from "../db.js";
+import { db, type ClipRow, type LapRow } from "../db.js";
 import { authProject, authClip, getClipById, requireAuth, requireOwner } from "../auth.js";
 import { VIDEO_DIR, TELEMETRY_DIR } from "../storage.js";
 import { broadcast } from "../ws.js";
-import { wireClip } from "../wire.js";
+import { wireClip, wireLaps } from "../wire.js";
+import { redetectLaps } from "./laps.js";
 import { cleanText } from "../text.js";
 import { parseTelemetryCsv, summariseChannels } from "../telemetry.js";
 import { readFileSync } from "node:fs";
@@ -320,9 +321,19 @@ clipMediaRouter.post(
       clip.id,
     );
     const fresh = getClipById(clip.id)!;
+    // A CSV with a lap counter gives us the lap list for free — populate it now
+    // so the Laps panel is filled the moment the upload lands.
+    const detected = redetectLaps(fresh);
     const wire = wireClip(fresh);
     broadcast(fresh.project_id, { type: "clip.updated", clip: wire });
-    res.json({ ok: true, clip: wire });
+    if (detected > 0) {
+      broadcast(fresh.project_id, {
+        type: "laps.changed",
+        clipId: fresh.id,
+        laps: wireLaps(db.prepare("SELECT * FROM laps WHERE clip_id = ? ORDER BY start_t ASC").all(fresh.id) as LapRow[]),
+      });
+    }
+    res.json({ ok: true, clip: wire, lapsDetected: detected });
   },
 );
 
@@ -378,9 +389,16 @@ clipMediaRouter.delete("/:id/data", authClip, requireAuth, requireOwner, (req, r
        data_channels_json = NULL, data_sync_offset_seconds = 0
      WHERE id = ?`,
   ).run(clip.id);
+  // Laps that came from that CSV are meaningless now. Hand-marked ones stay.
+  db.prepare("DELETE FROM laps WHERE clip_id = ? AND source = 'telemetry'").run(clip.id);
   const fresh = getClipById(clip.id)!;
   const wire = wireClip(fresh);
   broadcast(fresh.project_id, { type: "clip.updated", clip: wire });
+  broadcast(fresh.project_id, {
+    type: "laps.changed",
+    clipId: fresh.id,
+    laps: wireLaps(db.prepare("SELECT * FROM laps WHERE clip_id = ? ORDER BY start_t ASC").all(fresh.id) as LapRow[]),
+  });
   res.json({ ok: true, clip: wire });
 });
 

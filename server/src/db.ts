@@ -71,6 +71,32 @@ CREATE TABLE IF NOT EXISTS comments (
 );
 CREATE INDEX IF NOT EXISTS idx_comments_clip ON comments(clip_id, t_seconds, created_at);
 CREATE INDEX IF NOT EXISTS idx_comments_parent ON comments(parent_comment_id);
+
+-- Laps. Boundaries are stored in DATA time, not video time, so re-syncing the
+-- telemetry offset slides every lap with it (video_t = data_t + offset). When a
+-- clip has no telemetry, offset is 0 and the two are the same thing.
+CREATE TABLE IF NOT EXISTS laps (
+  id TEXT PRIMARY KEY,
+  clip_id TEXT NOT NULL REFERENCES clips(id) ON DELETE CASCADE,
+  lap_number INTEGER NOT NULL,
+  start_t REAL NOT NULL,
+  end_t REAL,                                -- NULL = lap never completed (data ran out)
+  source TEXT NOT NULL DEFAULT 'telemetry',  -- 'telemetry' | 'manual'
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_laps_clip ON laps(clip_id, start_t);
+
+-- Chapters — named ranges over the VIDEO timeline (they're authored against
+-- what you see, not against the logger).
+CREATE TABLE IF NOT EXISTS chapters (
+  id TEXT PRIMARY KEY,
+  clip_id TEXT NOT NULL REFERENCES clips(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  start_t REAL NOT NULL,
+  end_t REAL NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_chapters_clip ON chapters(clip_id, start_t);
 `);
 
 // Lightweight migrations for existing DBs (idempotent).
@@ -124,6 +150,25 @@ export type ClipRow = {
   data_duration_seconds: number | null;
   data_channels_json: string | null;
   data_sync_offset_seconds: number;
+  created_at: string;
+};
+
+export type LapRow = {
+  id: string;
+  clip_id: string;
+  lap_number: number;
+  start_t: number;
+  end_t: number | null;
+  source: string;
+  created_at: string;
+};
+
+export type ChapterRow = {
+  id: string;
+  clip_id: string;
+  title: string;
+  start_t: number;
+  end_t: number;
   created_at: string;
 };
 
