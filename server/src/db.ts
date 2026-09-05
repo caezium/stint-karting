@@ -1,17 +1,13 @@
 import { DatabaseSync } from "node:sqlite";
-import { mkdirSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
+import { DATA_DIR } from "./storage.js";
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = resolve(__dirname, "..", "data");
 const DB_PATH = resolve(DATA_DIR, "stint.db");
-
-mkdirSync(DATA_DIR, { recursive: true });
 
 export const db = new DatabaseSync(DB_PATH);
 db.exec("PRAGMA journal_mode = WAL");
 db.exec("PRAGMA foreign_keys = ON");
+db.exec("PRAGMA busy_timeout = 5000");
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS projects (
@@ -101,7 +97,10 @@ CREATE INDEX IF NOT EXISTS idx_chapters_clip ON chapters(clip_id, start_t);
 
 // Lightweight migrations for existing DBs (idempotent).
 function tryAddColumn(table: string, def: string) {
-  try { db.exec(`ALTER TABLE ${table} ADD COLUMN ${def}`); } catch { /* already exists */ }
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all();
+  if (!columns.some((column) => column.name === def.split(" ")[0])) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${def}`);
+  }
 }
 tryAddColumn("comments", "audio_filename TEXT");
 tryAddColumn("comments", "audio_mime TEXT");
@@ -110,7 +109,7 @@ tryAddColumn("comments", "audio_duration_seconds REAL");
 tryAddColumn("comments", "audio_peaks_json TEXT");
 tryAddColumn("comments", "transcript TEXT");
 tryAddColumn("comments", "status_tag TEXT");
-try { db.exec("CREATE INDEX IF NOT EXISTS idx_comments_status ON comments(clip_id, status_tag)"); } catch { /* noop */ }
+db.exec("CREATE INDEX IF NOT EXISTS idx_comments_status ON comments(clip_id, status_tag)");
 
 // Telemetry overlay columns on existing `clips` rows
 tryAddColumn("clips", "data_filename TEXT");
@@ -192,3 +191,16 @@ export type CommentRow = {
   created_at: string;
   updated_at: string;
 };
+
+/** Synchronous operations either commit together or leave the prior state intact. */
+export function transaction<T>(operation: () => T): T {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const result = operation();
+    db.exec("COMMIT");
+    return result;
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}

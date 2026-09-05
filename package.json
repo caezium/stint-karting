@@ -2,7 +2,7 @@
   "name": "stint",
   "version": "0.1.0",
   "private": true,
-  "description": "Brutalist video review for race clips. Project → clip → frame-pinned threaded comments. Local-first, no SaaS.",
+  "description": "Brutalist video review for race clips. Project \u2192 clip \u2192 frame-pinned threaded comments. Local-first, no SaaS.",
   "workspaces": [
     "server",
     "web"
@@ -12,12 +12,13 @@
     "build": "npm run build -w web && npm run build -w server",
     "start": "npm run build && npm start -w server",
     "typecheck": "npm run typecheck -w server && npm run typecheck -w web",
-    "clean": "rm -rf server/dist web/dist server/data/videos/* server/data/thumbs/* server/data/stint.db*"
+    "clean": "node scripts/clean.mjs",
+    "test": "node --import tsx --test tests/*.test.ts"
   },
   "devDependencies": {
-    "concurrently": "^9.1.0"
+    "concurrently": "^10.0.5"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.12.0"
   }
 }

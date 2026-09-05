@@ -1,3 +1,4 @@
+import { param } from "../http.js";
 import { Router } from "express";
 import multer from "multer";
 import { nanoid } from "nanoid";
@@ -16,7 +17,7 @@ const audioUpload = multer({
   storage: multer.diskStorage({
     destination: (_req, _file, cb) => cb(null, AUDIO_DIR),
     filename: (req, file, cb) => {
-      const cid = req.params.commentId || nanoid(12);
+      const cid = param(req, "commentId") || nanoid(12);
       const e = extname(file.originalname).toLowerCase();
       const safeExt = /^\.(webm|ogg|m4a|mp4|mp3|wav)$/.test(e) ? e : ".webm";
       cb(null, `${cid}${safeExt}`);
@@ -91,7 +92,7 @@ commentsRouter.post("/:clipId/comments", authClip, requireAuth, (req, res) => {
 });
 
 commentsRouter.patch("/:clipId/comments/:commentId", authClip, requireAuth, (req, res) => {
-  const cid = req.params.commentId!;
+  const cid = param(req, "commentId");
   const row = db
     .prepare("SELECT * FROM comments WHERE id = ? AND clip_id = ?")
     .get(cid, req.clip!.id) as CommentRow | undefined;
@@ -146,7 +147,7 @@ commentsRouter.patch("/:clipId/comments/:commentId", authClip, requireAuth, (req
 });
 
 commentsRouter.delete("/:clipId/comments/:commentId", authClip, requireAuth, (req, res) => {
-  const cid = req.params.commentId!;
+  const cid = param(req, "commentId");
   const existing = db
     .prepare("SELECT * FROM comments WHERE id = ? AND clip_id = ?")
     .get(cid, req.clip!.id) as CommentRow | undefined;
@@ -183,7 +184,7 @@ commentsRouter.post(
   requireAuth,
   audioUpload.single("audio"),
   (req, res) => {
-    const cid = req.params.commentId!;
+    const cid = param(req, "commentId");
     const existing = db
       .prepare("SELECT * FROM comments WHERE id = ? AND clip_id = ?")
       .get(cid, req.clip!.id) as CommentRow | undefined;
@@ -252,7 +253,7 @@ commentsRouter.post(
 
 // Stream the audio bytes for a comment. Range-supported for scrubbing.
 commentsRouter.get("/:clipId/comments/:commentId/audio", authClip, requireAuth, (req, res) => {
-  const cid = req.params.commentId!;
+  const cid = param(req, "commentId");
   const row = db
     .prepare("SELECT * FROM comments WHERE id = ? AND clip_id = ?")
     .get(cid, req.clip!.id) as CommentRow | undefined;

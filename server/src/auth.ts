@@ -1,3 +1,4 @@
+import { param } from "./http.js";
 import type { Request, Response, NextFunction } from "express";
 import { db, type ProjectRow, type ClipRow } from "./db.js";
 
@@ -34,7 +35,7 @@ function authForProject(req: Request, proj: ProjectRow): AuthContext | null {
 }
 
 export function authProject(req: Request, _res: Response, next: NextFunction) {
-  const id = req.params.projectId ?? req.params.id;
+  const id = param(req, "projectId", "id");
   if (!id) return next();
   const proj = getProjectById(id);
   if (!proj) return next();
@@ -44,7 +45,7 @@ export function authProject(req: Request, _res: Response, next: NextFunction) {
 }
 
 export function authClip(req: Request, _res: Response, next: NextFunction) {
-  const id = req.params.clipId ?? req.params.id;
+  const id = param(req, "clipId", "id");
   if (!id) return next();
   const clip = getClipById(id);
   if (!clip) return next();

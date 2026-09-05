@@ -1,3 +1,4 @@
+import { param } from "../http.js";
 import { Router } from "express";
 import { nanoid } from "nanoid";
 import { db, type ProjectRow } from "../db.js";
@@ -71,7 +72,7 @@ projectsRouter.delete("/:id", authProject, requireAuth, requireOwner, (req, res)
 
 // Guests claim the share cookie so subsequent requests don't need ?t=
 projectsRouter.post("/:id/claim", (req, res) => {
-  const proj = getProjectById(req.params.id);
+  const proj = getProjectById(param(req, "id"));
   if (!proj) {
     res.status(404).json({ error: "Not found" });
     return;

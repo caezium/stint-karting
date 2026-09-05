@@ -1,3 +1,4 @@
+import { param } from "../http.js";
 /**
  * Laps + chapters.
  *
@@ -174,7 +175,7 @@ lapsRouter.delete("/:id/laps/:lapId", authClip, requireAuth, requireOwner, (req,
   const clip = req.clip!;
   const lap = db
     .prepare("SELECT * FROM laps WHERE id = ? AND clip_id = ?")
-    .get(req.params.lapId!, clip.id) as LapRow | undefined;
+    .get(param(req, "lapId"), clip.id) as LapRow | undefined;
   if (!lap) {
     res.status(404).json({ error: "Lap not found" });
     return;
@@ -248,7 +249,7 @@ lapsRouter.patch("/:id/chapters/:chapterId", authClip, requireAuth, requireOwner
   const clip = req.clip!;
   const row = db
     .prepare("SELECT * FROM chapters WHERE id = ? AND clip_id = ?")
-    .get(req.params.chapterId!, clip.id) as ChapterRow | undefined;
+    .get(param(req, "chapterId"), clip.id) as ChapterRow | undefined;
   if (!row) {
     res.status(404).json({ error: "Chapter not found" });
     return;
@@ -289,7 +290,7 @@ lapsRouter.delete("/:id/chapters/:chapterId", authClip, requireAuth, requireOwne
   const clip = req.clip!;
   const info = db
     .prepare("DELETE FROM chapters WHERE id = ? AND clip_id = ?")
-    .run(req.params.chapterId!, clip.id);
+    .run(param(req, "chapterId"), clip.id);
   if (info.changes === 0) {
     res.status(404).json({ error: "Chapter not found" });
     return;

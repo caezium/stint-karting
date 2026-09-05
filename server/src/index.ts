@@ -1,5 +1,4 @@
 import express from "express";
-import cors from "cors";
 import cookieParser from "cookie-parser";
 import { createServer } from "node:http";
 import { resolve, dirname, join } from "node:path";
@@ -12,15 +11,17 @@ import { commentsRouter } from "./routes/comments.js";
 import { exportsRouter } from "./routes/exports.js";
 import { lapsRouter } from "./routes/laps.js";
 import { attachWsServer } from "./ws.js";
+import { browserBoundary, handleError } from "./http.js";
+import { db } from "./db.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 4040);
 
 const app = express();
 app.disable("x-powered-by");
-app.use(cors({ origin: true, credentials: true }));
 app.use(cookieParser());
 app.use(express.json({ limit: "2mb" }));
+app.use("/api", browserBoundary);
 
 app.get("/api/health", (_req, res) => {
   res.json({ ok: true, version: "0.1.0" });
@@ -48,10 +49,22 @@ if (existsSync(webDist)) {
   });
 }
 
-const server = createServer(app);
-attachWsServer(server);
+app.use("/api", (_req, res) => { res.status(404).json({ error: "Not found" }); });
+app.use(handleError);
 
-server.listen(PORT, () => {
-  // eslint-disable-next-line no-console
-  console.log(`stint server listening on http://localhost:${PORT}`);
+const server = createServer(app);
+const closeWs = attachWsServer(server);
+
+const HOST = process.env.HOST ?? "127.0.0.1";
+server.listen(PORT, HOST, () => {
+  const address = server.address();
+  const port = typeof address === "object" && address ? address.port : PORT;
+  console.log(`stint server listening on http://${HOST}:${port}`);
 });
+function shutdown() {
+  closeWs();
+  server.close(() => { db.close(); process.exit(0); });
+  setTimeout(() => process.exit(1), 5000).unref();
+}
+process.once("SIGINT", shutdown);
+process.once("SIGTERM", shutdown);

@@ -109,7 +109,7 @@ export function attachWsServer(server: HttpServer) {
       });
     });
   });
-  setInterval(() => {
+  const heartbeat = setInterval(() => {
     for (const set of clients.values()) {
       for (const c of set) {
         if (c.ws.readyState === WebSocket.OPEN) {
@@ -122,4 +122,11 @@ export function attachWsServer(server: HttpServer) {
       }
     }
   }, 30_000);
+  heartbeat.unref();
+  return () => {
+    clearInterval(heartbeat);
+    for (const set of clients.values()) for (const client of set) client.ws.terminate();
+    clients.clear();
+    wss.close();
+  };
 }
