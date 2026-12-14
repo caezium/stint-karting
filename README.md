@@ -1,25 +1,30 @@
 # Stint
 
-Stint is a local workspace for karting debriefs. Open onboard video directly from an
-SD card, compare two MyChron laps, and keep notes, setup changes, and selected footage
-together.
+Stint lets drivers and coaches review karting clips together. Share an onboard clip,
+step through it frame by frame with MyChron telemetry, and leave feedback pinned to
+the moment you want to discuss.
 
-## Stint in action
+## Shared clip review
 
-![Two laps from Henry's practice session playing side by side in Stint](docs/screenshots/onboard.webp)
+![Shared clip review in Stint with onboard video, telemetry, and a timestamped coach reply](docs/screenshots/clip-review.webp)
 
-The footage and MyChron telemetry are from Henry's practice session. The coaching
-notes and clip discussion are examples.
+The screenshots use Henry's onboard footage and MyChron telemetry from a GCIC X30
+practice session on May 28, 2026. The coaching notes and clip discussion are examples.
+
+## Coaching workspace
+
+Open onboards from an SD card, compare laps, and save selected footage alongside
+notes, setup changes, and reflections.
 
 | Lap analysis | Keep selected footage |
 | --- | --- |
 | [![Speed, RPM, time delta, and GPS paths for two real laps](docs/screenshots/lap-comparison.webp)](docs/screenshots/lap-comparison.webp) | [![Select a lap or a time range to save as an excerpt](docs/screenshots/keep-footage.webp)](docs/screenshots/keep-footage.webp) |
 | Compare laps using speed, RPM, time delta, and GPS paths. | Save a lap or several moments while leaving the full recording on the card. |
 
-| Coaching debrief | Shared clip review |
+| Side-by-side playback | Coaching debrief |
 | --- | --- |
-| [![Saved notes, a setup entry, and a reflection](docs/screenshots/debrief.webp)](docs/screenshots/debrief.webp) | [![Onboard playback with frame-pinned feedback, a reply thread, and telemetry](docs/screenshots/clip-review.webp)](docs/screenshots/clip-review.webp) |
-| Return to a note's original frame and keep setup changes and reflections together. | Review a clip frame by frame and discuss specific moments. |
+| [![Two laps playing side by side in Stint](docs/screenshots/onboard.webp)](docs/screenshots/onboard.webp) | [![Saved notes, a setup entry, and a reflection](docs/screenshots/debrief.webp)](docs/screenshots/debrief.webp) |
+| Watch the selected lap and its reference at the same point on track. | Return to a note's original frame and keep setup changes and reflections together. |
 
 ## Run on a Mac
 
@@ -35,6 +40,15 @@ Open [Stint on this Mac](http://127.0.0.1:4040). Keep the Terminal window open w
 you work. Use the same browser and address each time because project ownership is
 stored in browser cookies.
 
+## Share a clip
+
+1. Create a project and choose **Upload clip**. Stint copies the clip to the computer
+   running the app.
+2. Open the clip and attach telemetry if available. Use the sync controls to line
+   up the data with the video.
+3. Send the project share link to your coach. Reviewers can jump to a comment's
+   frame, reply in a thread, leave voice comments, and export markers.
+
 ## Review a session
 
 1. Create a project and choose **Open coaching workspace**.
@@ -47,10 +61,6 @@ stored in browser cookies.
 5. Save notes, setup changes, or reflections. Use **Keep selected footage** to save
    one or more ranges as a video. Edits leave the source on the card, and saved notes,
    telemetry, and excerpts remain available when you remove it.
-
-For shared, frame-by-frame review, use **Upload clip** on the project page. This
-creates a copy on the computer running Stint. Project share links open those clips,
-along with timestamped feedback, voice comments, and marker export tools.
 
 ### MyChron files
 
