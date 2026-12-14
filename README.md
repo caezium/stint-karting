@@ -4,6 +4,10 @@ Stint is a local workspace for karting debriefs. Open onboard video directly fro
 SD card, compare two MyChron laps, and keep notes, setup changes, and selected footage
 together.
 
+![Stint's coaching workspace showing selected and reference onboards side by side](docs/screenshots/onboard.webp)
+
+The screenshots show the running app with synthetic telemetry and illustrated demo footage.
+
 ## Run on a Mac
 
 Install Node.js **22.16 or later** and FFmpeg. From the repository folder, double-click
@@ -34,6 +38,8 @@ stored in browser cookies.
 For shared, frame-by-frame review, use **Upload clip** on the project page. This
 creates a copy on the computer running Stint. Project share links open those clips,
 along with drawing, voice comment, and marker export tools.
+
+![Two laps compared by speed, RPM, time delta, and GPS path in Stint](docs/screenshots/lap-comparison.webp)
 
 ### MyChron files
 
