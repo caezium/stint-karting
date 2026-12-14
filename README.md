@@ -6,7 +6,7 @@ the moment you want to discuss.
 
 ## Shared clip review
 
-![Shared clip review in Stint with onboard video, telemetry, and a timestamped coach reply](docs/screenshots/clip-review.webp)
+![Shared clip review in Stint with onboard video, speed and RPM traces, and a timestamped coach reply](docs/screenshots/clip-review.webp)
 
 The screenshots use Henry's onboard footage and MyChron telemetry from a GCIC X30
 practice session on May 28, 2026. The coaching notes and clip discussion are examples.

@@ -112,39 +112,43 @@ export function ChannelChart({
           highs[bi] = Number.isNaN(hi2) ? v : Math.max(hi2, v);
         }
 
-        c2.strokeStyle = color;
-        c2.lineWidth = 1.25;
-        c2.beginPath();
-        let started = false;
+        const trace = new Path2D();
+        const envelope = new Path2D();
+        let firstX: number | null = null;
+        let lastX = 0;
         for (let bi = 0; bi < buckets; bi++) {
           const lo2 = lows[bi]!;
           const hi2 = highs[bi]!;
           if (Number.isNaN(lo2)) continue;
           const x = (bi / buckets) * w;
-          if (hi2 === lo2) {
-            if (!started) { c2.moveTo(x, yOf(lo2)); started = true; }
-            else c2.lineTo(x, yOf(lo2));
+          const y = yOf(hi2);
+          if (firstX === null) {
+            firstX = x;
+            trace.moveTo(x, y);
           } else {
-            c2.moveTo(x, yOf(lo2));
-            c2.lineTo(x, yOf(hi2));
-            started = false;
+            trace.lineTo(x, y);
           }
+          if (hi2 !== lo2) {
+            envelope.moveTo(x, y);
+            envelope.lineTo(x, yOf(lo2));
+          }
+          lastX = x;
         }
-        c2.stroke();
+        if (firstX === null) return;
 
         if (fill && (channel.group === "speed" || channel.group === "input")) {
+          const area = new Path2D(trace);
+          area.lineTo(lastX, h);
+          area.lineTo(firstX, h);
+          area.closePath();
           c2.fillStyle = color + "22";
-          c2.beginPath();
-          c2.moveTo(0, h);
-          for (let bi = 0; bi < buckets; bi++) {
-            const hi2 = highs[bi]!;
-            const x = (bi / buckets) * w;
-            c2.lineTo(x, Number.isNaN(hi2) ? h : yOf(hi2));
-          }
-          c2.lineTo(w, h);
-          c2.closePath();
-          c2.fill();
+          c2.fill(area);
         }
+
+        c2.strokeStyle = color;
+        c2.lineWidth = 1.25;
+        c2.stroke(trace);
+        c2.stroke(envelope);
       }
     }
   }, [channel, main, ref2, xMax, yMin, yMax, scoped]);
