@@ -286,9 +286,9 @@ export function ClipPage() {
   const shareUrl = project.shareToken ? `${location.origin}/p/${project.id}?t=${project.shareToken}` : "";
 
   return (
-    <div className="h-screen flex flex-col bg-background text-foreground">
+    <div className="min-h-dvh lg:h-dvh flex flex-col bg-background text-foreground">
       {/* Top bar — flask wordmark + breadcrumb + Share */}
-      <header className="flex items-center justify-between px-4 h-14 shrink-0">
+      <header className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 px-4 py-3 shrink-0">
         <Breadcrumb
           items={[
             { kind: "wordmark", label: "stint", to: "/" },
@@ -296,10 +296,9 @@ export function ClipPage() {
             { kind: "icon-text", icon: "folder", label: project.name, to: `/p/${project.id}` },
             { kind: "slash" },
             { kind: "text", label: clip.name },
-            { kind: "lozenge", label: "v1" },
           ]}
         />
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <PresenceBar users={presence} />
           {tab === "notes" && (
             <FeedbackFilter comments={comments} filter={filter} onChange={setFilter} />
@@ -312,9 +311,7 @@ export function ClipPage() {
               projectName={project.name}
               onMore={() => setShowExport(true)}
             />
-          ) : (
-            <button onClick={() => setShowExport(true)} className="pill-ghost">Export</button>
-          )}
+          ) : null}
           <button
             onClick={() => setShowExport(true)}
             className="icon-btn"
@@ -322,7 +319,7 @@ export function ClipPage() {
             aria-label="Export markers"
           >
             <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M6.5 9.5 9.5 6.5M7 4.5 8 3.5a2.5 2.5 0 0 1 3.5 3.5l-1 1M9 11.5 8 12.5a2.5 2.5 0 0 1-3.5-3.5l1-1" />
+              <path d="M8 2.5v8m-3-3 3 3 3-3M3 12v1.5h10V12" />
             </svg>
           </button>
         </div>
@@ -332,7 +329,7 @@ export function ClipPage() {
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-[1fr_432px] min-h-0 px-3 pb-3 pt-1 gap-3">
         {/* Left column: stacked player (rounded) + data panel beneath */}
         <div className="flex flex-col min-h-0 min-w-0 gap-2">
-        <div className="relative flex-1 min-h-0 rounded-xl overflow-hidden bg-black">
+        <div className="relative min-h-72 lg:flex-1 lg:min-h-0 rounded-xl overflow-hidden bg-black">
           {role === "owner" && <VideoAttachment clip={clip} onUpdated={reconcile} onError={setError} />}
           {!clip.videoAvailable && clip.videoFilename && <div className="absolute bottom-3 left-3 z-30 text-sm text-warning">The saved video file is missing. Your annotations are still here.</div>}
           <Player
@@ -368,7 +365,7 @@ export function ClipPage() {
 
         {/* Right: the vertical tab spine plus whichever panel it selects.
           * LapInsight's LAPS / LAYOUTS / NOTES rail, in flask's frosted card. */}
-        <aside className="flex min-h-0 gap-1.5 anim-entrance-right">
+        <aside className="flex min-w-0 min-h-64 lg:min-h-0 gap-1.5">
           <SideRail
             active={tab}
             onChange={setTab}

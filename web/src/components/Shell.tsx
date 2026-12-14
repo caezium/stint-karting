@@ -41,7 +41,7 @@ export type BreadcrumbItem =
 
 export function Breadcrumb({ items }: { items: BreadcrumbItem[] }) {
   return (
-    <nav className="flex items-center min-w-0 max-w-[70%]">
+    <nav aria-label="Breadcrumb" className="flex items-center min-w-0 max-w-full sm:max-w-[65%]">
       {items.map((it, i) => {
         switch (it.kind) {
           case "wordmark":
@@ -68,7 +68,7 @@ export function Breadcrumb({ items }: { items: BreadcrumbItem[] }) {
           case "text":
             return (
               <BreadcrumbLink key={i} to={it.to}>
-                <span dir="auto" className={`text-[14px] truncate max-w-[260px] ${it.muted ? "text-muted-foreground" : "text-foreground"}`}>
+                <span dir="auto" className={`block text-[14px] truncate max-w-[260px] ${it.muted ? "text-muted-foreground" : "text-foreground"}`}>
                   {it.label}
                 </span>
               </BreadcrumbLink>

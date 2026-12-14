@@ -1,5 +1,3 @@
-/* Pull the actual EB Garamond italic that flask uses. */
-@import url("https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;1,400;1,500&display=swap");
 @import "tailwindcss";
 
 /*
@@ -68,7 +66,7 @@
   --radius-lg: 0.75rem;
 
   --font-sans: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
-  --font-serif: "EB Garamond", "Georgia", serif;
+  --font-serif: Georgia, serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 }
 
@@ -92,11 +90,9 @@ body {
 *::-webkit-scrollbar-thumb { background: hsl(var(--border) / 0.6); border-radius: 999px; }
 *::-webkit-scrollbar-thumb:hover { background: hsl(var(--border)); }
 
-video::-webkit-media-controls { display: none !important; }
-
 /* -------------------- typography -------------------- */
 
-/* Wordmark — EB Garamond italic, used for "stint" and the welcome hero only. */
+/* Wordmark */
 .wordmark {
   font-family: var(--font-serif);
   font-style: italic;
@@ -112,14 +108,6 @@ video::-webkit-media-controls { display: none !important; }
 }
 
 /* -------------------- building blocks -------------------- */
-
-/* The signature flask "Add an Asset" card style — translucent dark overlay,
- * rounded-3xl, no border. */
-.asset-card {
-  background: hsl(0 0% 28% / 0.4);
-  border-radius: 28px;
-  border: 1px solid hsl(var(--foreground) / 0.04);
-}
 
 /* Soft small surface (popovers, dropdown menus, panels). */
 .surface {
@@ -225,6 +213,7 @@ video::-webkit-media-controls { display: none !important; }
   border: none;
 }
 .icon-btn:hover { background: hsl(var(--foreground) / 0.10); color: hsl(var(--foreground)); }
+.icon-btn:disabled, .pill-light:disabled, .pill-ghost:disabled { opacity: .45; cursor: not-allowed; }
 
 /* Borderless input on a transparent surface. */
 .bare-input {

@@ -436,11 +436,12 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
             </div>
           </div>
           {/* Buttons row */}
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center justify-between gap-y-1">
+            <div className="flex flex-wrap items-center gap-1">
               <button
                 className="icon-btn"
-                title="Play / pause (space)"
+                title={playing ? "Pause (Space)" : "Play (Space)"}
+                aria-label={playing ? "Pause" : "Play"}
                 onClick={() => {
                   const v = videoRef.current; if (!v) return;
                   if (v.paused) void v.play().catch(() => onError?.("Playback could not start. Check that the video is available.")); else v.pause();
@@ -459,13 +460,13 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
               </span>
               <button onClick={() => skip(-5)} className="icon-btn" title="Back 5s (←)" aria-label="Back 5 seconds">
                 <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M8 3.5A4.5 4.5 0 1 1 3.6 9" /><path d="M8 1.8 5.6 3.5 8 5.2" />
+                  <path d="M5.5 3.5A5 5 0 1 1 3 8M3.5 2v3.5H7" />
                   <text x="8" y="10.6" textAnchor="middle" fontSize="5.5" fill="currentColor" stroke="none" fontFamily="ui-sans-serif, system-ui">5</text>
                 </svg>
               </button>
               <button onClick={() => skip(5)} className="icon-btn" title="Forward 5s (→)" aria-label="Forward 5 seconds">
                 <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M8 3.5A4.5 4.5 0 1 0 12.4 9" /><path d="M8 1.8 10.4 3.5 8 5.2" />
+                  <path d="M10.5 3.5A5 5 0 1 0 13 8M12.5 2v3.5H9" />
                   <text x="8" y="10.6" textAnchor="middle" fontSize="5.5" fill="currentColor" stroke="none" fontFamily="ui-sans-serif, system-ui">5</text>
                 </svg>
               </button>
@@ -504,6 +505,7 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
               <button
                 onClick={cycleRate}
                 title="Playback speed"
+                aria-label={`Playback speed, ${rate} times`}
                 className="font-mono text-[12px] px-2.5 h-8 flex items-center hover:bg-white/10 text-muted-foreground hover:text-foreground rounded-full transition-colors"
               >
                 <span>{rate}×</span>
@@ -525,7 +527,7 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
                     </svg>
                   )}
                 </button>
-                <div className="overflow-hidden w-0 group-hover/vol:w-[68px] focus-within:w-[68px] transition-[width] duration-200 ease-out flex items-center">
+                <div className="flex items-center">
                   <input
                     type="range"
                     min={0}
@@ -540,7 +542,7 @@ export const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
                   />
                 </div>
               </div>
-              <button onClick={toggleFullscreen} className="icon-btn" title="Fullscreen" aria-label="Fullscreen">
+              <button onClick={toggleFullscreen} className="icon-btn" title={fullscreen ? "Exit fullscreen" : "Fullscreen"} aria-label={fullscreen ? "Exit fullscreen" : "Fullscreen"}>
                 {fullscreen ? (
                   <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M6 2v2.5A1.5 1.5 0 0 1 4.5 6H2M14 6h-2.5A1.5 1.5 0 0 1 10 4.5V2M10 14v-2.5a1.5 1.5 0 0 1 1.5-1.5H14M2 10h2.5A1.5 1.5 0 0 1 6 11.5V14"/>

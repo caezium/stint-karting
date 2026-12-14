@@ -22,6 +22,7 @@ export type RecordingHandle = {
   readonly sample: Uint8Array;
   /** Elapsed time in ms while recording. */
   readonly elapsedMs: number;
+  readonly bytesRecorded: number;
 };
 
 /** Pick the first MediaRecorder-supported mime, preferring opus-in-webm. */
@@ -78,8 +79,8 @@ export async function createRecorder(): Promise<RecordingHandle> {
     source.connect(analyser);
     const sample = new Uint8Array(analyser.fftSize);
     const chunks: Blob[] = [], peaks: number[] = [];
-    let started = 0, ended = 0, lastPeakTime = 0;
-    active.addEventListener("dataavailable", (event) => { if (event.data.size) chunks.push(event.data); });
+    let started = 0, ended = 0, lastPeakTime = 0, bytesRecorded = 0;
+    active.addEventListener("dataavailable", (event) => { if (event.data.size) { chunks.push(event.data); bytesRecorded += event.data.size; } });
     const tick = (now: number) => {
       analyser.getByteTimeDomainData(sample);
       if (now - lastPeakTime >= 50) {
@@ -92,6 +93,7 @@ export async function createRecorder(): Promise<RecordingHandle> {
     return {
       sample,
       get elapsedMs() { return started ? (ended || performance.now()) - started : 0; },
+      get bytesRecorded() { return bytesRecorded; },
       start: async () => {
         try { active.start(100); started = performance.now(); raf = requestAnimationFrame(tick); }
         catch (error) { cleanup(); throw error; }

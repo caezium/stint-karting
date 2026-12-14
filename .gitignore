@@ -3,23 +3,18 @@ dist
 .DS_Store
 *.log
 .env
-.env.local
+.env.*
+!.env.example
 
-server/data/stint.db
-server/data/stint.db-shm
-server/data/stint.db-wal
+server/data/*
+!server/data/videos/
+!server/data/thumbs/
 server/data/videos/*
 server/data/thumbs/*
 !server/data/videos/.gitkeep
 !server/data/thumbs/.gitkeep
 
-# Runtime data belongs in a local backup, never in source snapshots.
-server/data/audio/*
-server/data/telemetry/*
-server/data/uploads/*
-server/data/imports/
-!server/data/audio/.gitkeep
-!server/data/telemetry/.gitkeep
+# Runtime data belongs in a local backup.
 test-results/
 playwright-report/
 .venv/

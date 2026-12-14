@@ -1,4 +1,3 @@
-import type { Lap } from "@stint/shared";
 /**
  * Lap extraction from telemetry.
  *
@@ -91,7 +90,7 @@ export function plausibleLaps(laps: DerivedLap[]): DerivedLap[] {
 }
 
 /** Classify complete boundary sets once, for API, charts and exports. */
-export function classifyLaps(boundaries: Omit<Lap, "lapTime" | "isSuspicious" | "isBest">[]): Lap[] {
+export function classifyLaps<T extends { id: string; startT: number; endT: number | null; isOutLap: boolean }>(boundaries: T[]): (T & { lapTime: number | null; isSuspicious: boolean; isBest: boolean })[] {
   const sorted = [...boundaries].sort((a, b) => a.startT - b.startT);
   // A reset interrupts the preceding interval; it isn't a finish-line crossing.
   const interrupted = new Set(sorted.filter((_lap, i) => sorted[i + 1]?.isOutLap).map((lap) => lap.id));

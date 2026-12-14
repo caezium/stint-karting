@@ -1,4 +1,5 @@
 import { clipFiles, queueRemoval, flushRemovals } from "../files.js";
+import { sessionFiles } from "../coaching-store.js";
 import { param, HttpError } from "../http.js";
 import { Router } from "express";
 import { nanoid } from "nanoid";
@@ -84,6 +85,7 @@ projectsRouter.delete("/:id", authProject, requireAuth, requireOwner, (req, res)
   transaction(() => {
     const clips = db.prepare("SELECT * FROM clips WHERE project_id = ?").all(req.auth!.project.id) as ClipRow[];
     queueRemoval(clips.flatMap(clipFiles));
+    queueRemoval(sessionFiles(req.auth!.project.id));
     db.prepare("DELETE FROM projects WHERE id = ?").run(req.auth!.project.id);
   });
   flushRemovals();

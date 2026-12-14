@@ -2,7 +2,7 @@
   "name": "stint",
   "version": "0.1.0",
   "private": true,
-  "description": "Brutalist video review for race clips. Project \u2192 clip \u2192 frame-pinned threaded comments. Local-first, no SaaS.",
+  "description": "Local karting debriefs with onboard footage, MyChron telemetry, lap comparisons, and notes.",
   "workspaces": [
     "server",
     "web",

@@ -17,6 +17,7 @@ function safeFile(kind, filename) {
   return join(dataDir, folders[kind], filename);
 }
 function inspect(db) {
+  const tables = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((row) => row.name));
   const references = [];
   const clips = db.prepare("SELECT * FROM clips").all();
   for (const clip of clips) {
@@ -28,6 +29,11 @@ function inspect(db) {
     }
   }
   for (const comment of db.prepare("SELECT id, clip_id, audio_filename FROM comments WHERE audio_filename IS NOT NULL").all()) references.push({ kind: "audio", filename: comment.audio_filename, commentId: comment.id, clipId: comment.clip_id });
+  if (tables.has("sessions")) for (const session of db.prepare("SELECT id, original_file, csv_file FROM sessions").all()) {
+    for (const filename of new Set([session.original_file, session.csv_file])) if (filename) references.push({ kind: "telemetry", filename, sessionId: session.id });
+  }
+  if (tables.has("session_recordings")) for (const recording of db.prepare("SELECT id, session_id, owned_file FROM session_recordings WHERE owned_file IS NOT NULL").all()) references.push({ kind: "video", filename: recording.owned_file, sessionId: recording.session_id, recordingId: recording.id });
+  if (tables.has("session_debriefs")) for (const debrief of db.prepare("SELECT id, session_id, audio_file FROM session_debriefs").all()) references.push({ kind: "audio", filename: debrief.audio_file, sessionId: debrief.session_id, debriefId: debrief.id });
   const missing = [], invalidPaths = [], used = new Set();
   for (const ref of references) {
     try { const path = safeFile(ref.kind, ref.filename); used.add(path); if (!existsSync(path)) missing.push(ref); }
@@ -41,8 +47,12 @@ function inspect(db) {
     }
   }
   const invalidJson = [];
-  for (const [table, columns] of [["clips", ["data_channels_json"]], ["comments", ["drawing_json", "audio_peaks_json"]]]) {
-    for (const row of db.prepare(`SELECT id, ${columns.join(",")} FROM ${table}`).all()) for (const column of columns) {
+  for (const [table, columns] of [["clips", ["data_channels_json"]], ["comments", ["drawing_json", "audio_peaks_json"]], ["session_entries", ["context_json", "source_json"]], ["session_recordings", ["segments_json"]], ["session_debriefs", ["context_json"]], ["debrief_drafts", ["segments_json", "contexts_json"]]]) {
+    if (!tables.has(table)) continue;
+    const available = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((row) => row.name));
+    const present = columns.filter((column) => available.has(column));
+    if (!present.length) continue;
+    for (const row of db.prepare(`SELECT id, ${present.join(",")} FROM ${table}`).all()) for (const column of present) {
       if (row[column]) try { JSON.parse(row[column]); } catch { invalidJson.push({ table, id: row.id, column }); }
     }
   }
@@ -50,7 +60,7 @@ function inspect(db) {
     dataDir,
     integrity: db.prepare("PRAGMA quick_check").all().map((row) => Object.values(row)[0]),
     foreignKeyViolations: db.prepare("PRAGMA foreign_key_check").all(),
-    counts: Object.fromEntries(["projects", "clips", "comments", "laps", "chapters"].map((table) => [table, db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n])),
+    counts: Object.fromEntries(["projects", "clips", "comments", "laps", "chapters", "sessions", "session_entries", "session_recordings", "session_debriefs", "debrief_drafts"].filter((table) => tables.has(table)).map((table) => [table, db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n])),
     missing, invalidPaths, invalidJson, unreferenced,
   };
 }

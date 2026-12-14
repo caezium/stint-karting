@@ -1,4 +1,7 @@
 export type Role = "owner" | "guest";
+export * from "./coaching.js";
+export * from "./coaching-decode.js";
+export * from "./lap-comparison.js";
 
 export type Project = {
   id: string;

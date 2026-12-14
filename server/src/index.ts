@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { existsSync } from "node:fs";
 
 import { workspaceRouter } from "./routes/workspace.js";
+import { sessionsRouter } from "./routes/sessions.js";
 import { projectsRouter } from "./routes/projects.js";
 import { clipsRouter, clipMediaRouter } from "./routes/clips.js";
 import { commentsRouter } from "./routes/comments.js";
@@ -39,6 +40,7 @@ app.get("/api/xrk-status", async (_req, res) => {
 
 app.use("/api/projects", projectsRouter);
 app.use("/api/projects/:projectId/clips", clipsRouter);
+app.use("/api/projects/:projectId/sessions", sessionsRouter);
 app.use("/api/clips", workspaceRouter);
 app.use("/api/clips", clipMediaRouter);
 app.use("/api/clips", commentsRouter); // /:clipId/comments

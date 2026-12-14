@@ -1,0 +1,147 @@
+{
+  "upstream": "https://github.com/TheAngryRaven/mychron-wifi-spec",
+  "commit": "99a1efb4c46f50b2f64489434f1d2e99e94db56f",
+  "source_sha256": "66e35a9a07110a5d24f99e8c8e667fbeb060ef44d2b181986f36b2f14b35cf52",
+  "python": "3.13.2",
+  "system": "Darwin",
+  "transport": "in-memory scripted socket; OS networking disabled",
+  "hardware_tested": false,
+  "synthetic_fixtures": true,
+  "observations": [
+    {
+      "name": "fragmented_frames",
+      "category": "baseline",
+      "reproduced": true,
+      "details": {
+        "bytes": 23,
+        "recv_calls": 36
+      }
+    },
+    {
+      "name": "session_list",
+      "category": "baseline",
+      "reproduced": true,
+      "details": {
+        "rows": 1,
+        "driver_preserved": true
+      }
+    },
+    {
+      "name": "multi_chunk_fetch",
+      "category": "baseline",
+      "reproduced": true,
+      "details": {
+        "compressed_bytes": 150056,
+        "inflated_bytes": 150000,
+        "ack_offsets": [
+          0,
+          65472,
+          130944
+        ],
+        "payload_kind": "synthetic random bytes, not XRK"
+      }
+    },
+    {
+      "name": "premature_eof",
+      "category": "baseline",
+      "reproduced": true,
+      "details": {
+        "rejected_with": "connection closed by device"
+      }
+    },
+    {
+      "name": "corrupt_checksum",
+      "category": "hardening_gap",
+      "reproduced": true,
+      "details": {
+        "invalid_chunk_checksum_accepted": true
+      }
+    },
+    {
+      "name": "wrong_offset",
+      "category": "hardening_gap",
+      "reproduced": true,
+      "details": {
+        "expected_offset": 0,
+        "received_offset": 4096,
+        "accepted": true
+      }
+    },
+    {
+      "name": "oversized_chunk",
+      "category": "hardening_gap",
+      "reproduced": true,
+      "details": {
+        "advertised_bytes": 4,
+        "returned_bytes": 5
+      }
+    },
+    {
+      "name": "no_progress",
+      "category": "hardening_gap",
+      "reproduced": true,
+      "details": {
+        "empty_chunks_accepted": 8,
+        "repeated_ack_offsets": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "limit": "finite fixture; indefinite behavior is a source-code inference"
+      }
+    },
+    {
+      "name": "unexpected_hello",
+      "category": "hardening_gap",
+      "reproduced": true,
+      "details": {
+        "unexpected_hello_response_accepted": true
+      }
+    },
+    {
+      "name": "failed_connect_cleanup",
+      "category": "hardening_gap",
+      "reproduced": true,
+      "details": {
+        "socket_closed_after_failed_enter": false
+      }
+    },
+    {
+      "name": "compression_variant",
+      "category": "compatibility_limit",
+      "reproduced": true,
+      "details": {
+        "accepted_zlib_levels": [
+          1,
+          6
+        ],
+        "rejected_zlib_level": 9,
+        "reason": "no zlib stream in file payload",
+        "device_uses_this_variant": "unknown"
+      }
+    },
+    {
+      "name": "device_info_clock",
+      "category": "behavior_note",
+      "reproduced": true,
+      "details": {
+        "default_sends_clock_frame": true,
+        "sync_clock_false_sends_clock_frame": false,
+        "hardware_effect": "not tested; only emitted wire bytes observed"
+      }
+    }
+  ],
+  "summary": {
+    "baseline": 4,
+    "hardening_gap": 6,
+    "compatibility_limit": 1,
+    "behavior_note": 1
+  },
+  "unexpected_failures": 0
+}
