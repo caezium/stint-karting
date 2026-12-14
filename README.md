@@ -4,9 +4,22 @@ Stint is a local workspace for karting debriefs. Open onboard video directly fro
 SD card, compare two MyChron laps, and keep notes, setup changes, and selected footage
 together.
 
-![Stint's coaching workspace showing selected and reference onboards side by side](docs/screenshots/onboard.webp)
+## Stint in action
 
-The screenshots show the running app with synthetic telemetry and illustrated demo footage.
+![Two laps from Henry's practice session playing side by side in Stint](docs/screenshots/onboard.webp)
+
+The footage and MyChron telemetry are from Henry's practice session. The coaching
+notes and clip discussion are examples.
+
+| Lap analysis | Keep selected footage |
+| --- | --- |
+| [![Speed, RPM, time delta, and GPS paths for two real laps](docs/screenshots/lap-comparison.webp)](docs/screenshots/lap-comparison.webp) | [![Select a lap or a time range to save as an excerpt](docs/screenshots/keep-footage.webp)](docs/screenshots/keep-footage.webp) |
+| Compare laps using speed, RPM, time delta, and GPS paths. | Save a lap or several moments while leaving the full recording on the card. |
+
+| Coaching debrief | Shared clip review |
+| --- | --- |
+| [![Saved notes, a setup entry, and a reflection](docs/screenshots/debrief.webp)](docs/screenshots/debrief.webp) | [![Onboard playback with frame-pinned feedback, a reply thread, and telemetry](docs/screenshots/clip-review.webp)](docs/screenshots/clip-review.webp) |
+| Return to a note's original frame and keep setup changes and reflections together. | Review a clip frame by frame and discuss specific moments. |
 
 ## Run on a Mac
 
@@ -37,9 +50,7 @@ stored in browser cookies.
 
 For shared, frame-by-frame review, use **Upload clip** on the project page. This
 creates a copy on the computer running Stint. Project share links open those clips,
-along with drawing, voice comment, and marker export tools.
-
-![Two laps compared by speed, RPM, time delta, and GPS path in Stint](docs/screenshots/lap-comparison.webp)
+along with timestamped feedback, voice comments, and marker export tools.
 
 ### MyChron files
 
